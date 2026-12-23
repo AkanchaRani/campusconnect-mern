@@ -1,0 +1,75 @@
+# CampusConnect
+
+CampusConnect is a campus event directory for students and event organizers. It brings workshops, cultural programs, sports and academic activities into one searchable workspace. Students can register and cancel, and organizers can manage events they created on the same browser.
+
+![CampusConnect event directory](docs/discover.png)
+
+## Features
+
+- Browse upcoming events and filter by category or search by title, venue and organizer.
+- Create, edit and delete events with date, capacity and required-field validation.
+- Register with a name and email. Duplicate registrations and overbooking are rejected.
+- View and cancel registrations from the current browser.
+- Responsive interface with original category illustrations and clear feedback.
+
+## Technology
+
+React and Vite power the frontend. Node.js and Express serve the REST API. MongoDB stores events and registrations through Mongoose. Supertest and the Node.js test runner exercise the API against a real MongoDB instance.
+
+## Architecture
+
+```text
+React UI → REST API (Express) → Mongoose → MongoDB
+```
+
+- `client/src` contains the interface, API client and illustrations.
+- `server/src/app.js` contains routes and error handling.
+- `server/src/event.js` defines the event and embedded registration schema.
+- `server/src/index.js` connects to MongoDB and starts the API.
+- `server/test` contains integration tests.
+
+Registration uses a conditional database update to check availability and email uniqueness atomically. Event creation returns a random management key once. The server stores its hash and requires the key for edits and deletion. The browser stores management keys and registration IDs locally. Public event responses omit attendee details and key hashes.
+
+## Setup
+
+Requirements are Node.js 20.19+ or 22.12+ (a current supported release is recommended), npm and a running MongoDB instance.
+
+1. Clone this repository and open its root directory.
+2. Run `npm ci`.
+3. Copy `server/.env.example` to `server/.env` and adjust the values if needed.
+4. Start MongoDB locally, or set `MONGODB_URI` to your own MongoDB connection string.
+5. Optionally run `npm run seed` to add sample events to an empty database.
+6. Run `npm run dev` and open `http://127.0.0.1:5173`.
+
+The API runs at `http://127.0.0.1:5000`. Set `VITE_API_URL` in `client/.env.local` to change its base URL, including the `/api` suffix. If the frontend origin changes, update `CLIENT_ORIGIN` in the server environment.
+
+## Build and test
+
+```bash
+npm run build
+npm test
+```
+
+Tests require a running MongoDB instance. Set `MONGODB_TEST_URI` to use a different server. Each test run creates and removes a uniquely named test database on that server. The tests cover event CRUD authorization, validation, duplicate registration, concurrent capacity checks, cancellation and persistence.
+
+The frontend production build is written to `client/dist`. `npm start` starts the API. Serve the built frontend separately and configure its API URL and allowed origin for deployment.
+
+## API overview
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | API health |
+| GET | `/api/events` | List events |
+| POST | `/api/events` | Create event and return management key |
+| PATCH | `/api/events/:id` | Update with `X-Event-Key` |
+| DELETE | `/api/events/:id` | Delete with `X-Event-Key` |
+| POST | `/api/events/:id/registrations` | Register name and email |
+| DELETE | `/api/events/:id/registrations/:registrationId` | Cancel registration |
+
+## Known limitations
+
+This is a single-browser prototype without accounts or identity verification. Clearing browser storage loses access to locally saved management keys and registration IDs. Anyone holding a key or registration ID can use its associated action. Seed events have no recoverable management key. Email confirmation, rate limiting and production deployment hardening are future work.
+
+## Code0 development experience
+
+Code0 is installed in the development environment. **Hands-on Code0 review and verification are pending.** The implementation and tests currently described here were developed with Codex. Record actual Code0 interactions in [the review log](docs/code0-review.md), then update this section with the verified outcomes before submission.

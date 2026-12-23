@@ -1,0 +1,150 @@
+import React, { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { CalendarDays, Compass, Ticket, LayoutGrid, Plus, Search, MapPin, Users, ArrowUpRight, X, Pencil, Trash2, GraduationCap } from 'lucide-react';
+import { api, json } from './api';
+import { CampusArt, EventArt } from './Art';
+import './style.css';
+
+const categories = ['Technology', 'Cultural', 'Sports', 'Academic', 'Community'];
+function readLocal(key) {
+  try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; }
+}
+function App() {
+  const [events, setEvents] = useState([]);
+  const [page, setPage] = useState('Discover');
+  const [category, setCategory] = useState('All');
+  const [search, setSearch] = useState('');
+  const [registrations, setRegistrations] = useState(() => readLocal('cc-registrations'));
+  const [owned, setOwned] = useState(() => readLocal('cc-owned'));
+  const [modal, setModal] = useState(null);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  async function refresh() {
+    try { setEvents(await api('/events')); setError(''); }
+    catch (err) { setError('Could not load events. Check that the API and database are running.'); }
+    finally { setLoading(false); }
+  }
+  useEffect(() => { refresh(); }, []);
+  useEffect(() => { localStorage.setItem('cc-registrations', json(registrations)); }, [registrations]);
+  useEffect(() => { localStorage.setItem('cc-owned', json(owned)); }, [owned]);
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(''), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  useEffect(() => {
+    if (!modal) return;
+    const onKey = e => { if (e.key === 'Escape') setModal(null); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [modal]);
+  function navigate(next) { setPage(next); setCategory('All'); setSearch(''); }
+  function open(type, event = null) { setError(''); setModal({ type, event }); }
+  async function submit(e) {
+    e.preventDefault();
+    const form = Object.fromEntries(new FormData(e.currentTarget));
+    setBusy(true); setError('');
+    try {
+      if (modal.type === 'create' || modal.type === 'edit') {
+        const payload = { ...form, capacity: Number(form.capacity), date: new Date(form.date).toISOString() };
+        const result = await api(modal.type === 'create' ? '/events' : '/events/' + modal.event._id, {
+          method: modal.type === 'create' ? 'POST' : 'PATCH', body: json(payload),
+          headers: modal.type === 'edit' ? { 'X-Event-Key': owned[modal.event._id] } : {},
+        });
+        if (modal.type === 'create') setOwned(old => ({ ...old, [result._id]: result.ownerKey }));
+        setNotice(modal.type === 'create' ? 'Event published.' : 'Event updated.');
+      } else if (modal.type === 'register') {
+        const result = await api('/events/' + modal.event._id + '/registrations', { method: 'POST', body: json(form) });
+        setRegistrations(old => ({ ...old, [modal.event._id]: result.registrationId }));
+        setNotice('Registration confirmed.');
+      } else if (modal.type === 'cancel') {
+        await api('/events/' + modal.event._id + '/registrations/' + registrations[modal.event._id], { method: 'DELETE' });
+        setRegistrations(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
+        setNotice('Registration cancelled.');
+      } else if (modal.type === 'delete') {
+        await api('/events/' + modal.event._id, { method: 'DELETE', headers: { 'X-Event-Key': owned[modal.event._id] } });
+        setOwned(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
+        setNotice('Event deleted.');
+      }
+      setModal(null); await refresh();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  const visible = events.filter(event => {
+    if (page === 'My registrations' && !registrations[event._id]) return false;
+    if (page === 'Manage events' && !owned[event._id]) return false;
+    if (page === 'Discover' && new Date(event.date) <= new Date()) return false;
+    return (category === 'All' || event.category === category) &&
+      [event.title, event.venue, event.organizer].some(value => value.toLowerCase().includes(search.toLowerCase().trim()));
+  });
+  const nav = [[Compass, 'Discover'], [Ticket, 'My registrations'], [LayoutGrid, 'Manage events']];
+  return <div className="shell">
+    <header className="topbar">
+      <div className="brand"><span className="brand-icon"><GraduationCap size={25}/></span>Campus<span>Connect</span></div>
+      <div className="header-tag"><span className="dot"/> Campus workspace</div>
+    </header>
+    <div className="workspace">
+      <aside className="sidebar">
+        <div className="side-label">WORKSPACE</div>
+        <nav>{nav.map(([Icon, label]) => <button key={label} className={page === label ? 'nav active' : 'nav'} onClick={() => navigate(label)}><Icon size={19}/>{label}</button>)}</nav>
+        <div className="side-note"><CalendarDays size={21}/><strong>Campus calendar</strong><span>Discover activities happening around your campus.</span></div>
+      </aside>
+      <main>
+        {page === 'Discover' && <section className="hero">
+          <div className="hero-copy"><div className="eyebrow">CAMPUS LIFE</div><h1>Find your next<br/>campus event.</h1><p>Explore workshops, cultural nights, sports and more. Your campus calendar starts here.</p></div>
+          <div className="hero-art"><CampusArt/></div>
+        </section>}
+        <div className="section-head">
+          <div><div className="overline">{page === 'Discover' ? 'EVENT DIRECTORY' : 'YOUR WORKSPACE'}</div><h2>{page === 'Discover' ? 'Upcoming events' : page}</h2></div>
+          <button className="primary" onClick={() => open('create')}><Plus size={18}/> Create event</button>
+        </div>
+        <div className="toolbar"><label className="search"><Search size={18}/><input placeholder="Search events or venues" value={search} onChange={e => setSearch(e.target.value)}/></label></div>
+        <div className="chips">{['All', ...categories].map(cat => <button key={cat} className={category === cat ? 'chip selected' : 'chip'} onClick={() => setCategory(cat)}>{cat}</button>)}</div>
+        {!modal && error && <div role="alert" className="alert">{error} <button onClick={refresh}>Retry</button></div>}
+        {loading ? <p>Loading events…</p> : !visible.length ? <div className="empty">No events found. Try another filter or create an event.</div> :
+          <div className="grid">{visible.map(event => <article className="card" key={event._id}>
+            <div className="card-art"><EventArt category={event.category}/><span className="category">{event.category}</span></div>
+            <div className="card-body">
+              <div className="date"><CalendarDays size={15}/>{new Date(event.date).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>
+              <h3>{event.title}</h3><p>{event.description}</p>
+              <div className="meta"><MapPin size={16}/>{event.venue}</div>
+              <div className="meta"><Users size={16}/>{event.registeredCount} / {event.capacity} registered</div>
+              <div className="card-actions">
+                {page === 'Manage events' ? <><button className="secondary" onClick={() => open('edit', event)}><Pencil size={15}/> Edit</button><button className="secondary" onClick={() => open('delete', event)}><Trash2 size={15}/> Delete</button></> :
+                  <button className="secondary" disabled={new Date(event.date) <= new Date() && !registrations[event._id]} onClick={() => open(registrations[event._id] ? 'cancel' : 'register', event)}>{registrations[event._id] ? 'Cancel registration' : 'Register'} <ArrowUpRight size={16}/></button>}
+              </div>
+            </div>
+          </article>)}</div>}
+      </main>
+    </div>
+    {notice && <div className="toast" role="status">{notice}</div>}
+    {modal && <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}>
+      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
+        <button className="close" aria-label="Close" onClick={() => setModal(null)}><X size={20}/></button>
+        <h2 id="dialog-title">{{ create: 'Create event', edit: 'Edit event', register: 'Register for event', cancel: 'Cancel registration', delete: 'Delete event' }[modal.type]}</h2>
+        <form onSubmit={submit}>
+          {(modal.type === 'create' || modal.type === 'edit') && <EventFields event={modal.event}/>}
+          {modal.type === 'register' && <><p>{modal.event.title}</p><label>Full name<input autoFocus name="name" required maxLength={80}/></label><label>Email<input name="email" type="email" required maxLength={254}/></label></>}
+          {(modal.type === 'cancel' || modal.type === 'delete') && <p>Confirm {modal.type === 'delete' ? 'deletion of' : 'cancellation for'} {modal.event.title}.</p>}
+          {error && <div className="alert" role="alert">{error}</div>}
+          <button className="primary" disabled={busy}>{busy ? 'Saving…' : modal.type === 'create' ? 'Publish event' : modal.type === 'register' ? 'Confirm registration' : 'Confirm'}</button>
+        </form>
+      </section>
+    </div>}
+  </div>;
+}
+function EventFields({ event }) {
+  const date = event ? new Date(new Date(event.date).getTime() - new Date(event.date).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
+  return <>
+    <label>Title<input autoFocus name="title" required maxLength={100} defaultValue={event?.title}/></label>
+    <label>Description<textarea name="description" required maxLength={1000} defaultValue={event?.description}/></label>
+    <label>Category<select name="category" defaultValue={event?.category || categories[0]}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
+    <label>Date and time<input name="date" type="datetime-local" required defaultValue={date}/></label>
+    <label>Venue<input name="venue" required maxLength={100} defaultValue={event?.venue}/></label>
+    <label>Organizer<input name="organizer" required maxLength={80} defaultValue={event?.organizer}/></label>
+    <label>Capacity<input name="capacity" type="number" min="1" max="10000" required defaultValue={event?.capacity || 30}/></label>
+  </>;
+}
+createRoot(document.getElementById('root')).render(<App/>);
