@@ -1,6 +1,6 @@
 # CampusConnect
 
-CampusConnect is a campus event directory for students and event organizers. It brings workshops, cultural programs, sports and academic activities into one searchable workspace. Students can register and cancel, and organizers can manage events they created on the same browser.
+CampusConnect is a campus event directory for students and event organizers. It brings workshops, cultural programs, sports and academic activities into one searchable workspace. Students can register and cancel from their account, and organizers can manage events they created.
 
 ![CampusConnect event directory](docs/discover.png)
 
@@ -10,6 +10,8 @@ CampusConnect is a campus event directory for students and event organizers. It 
 - Create, edit and delete events with date, capacity and required-field validation.
 - Register with a name and email. Duplicate registrations and overbooking are rejected.
 - View and cancel registrations from the current browser.
+- Sign up, log in and log out with student or organizer accounts.
+- Organizer accounts can create and manage their own events. Signed-in users can register and view their registrations across browsers.
 - Responsive interface with original category illustrations and clear feedback.
 - Optional Gemini-assisted event description drafts and Brevo registration and cancellation emails.
 
@@ -29,7 +31,7 @@ React UI → REST API (Express) → Mongoose → MongoDB
 - `server/src/index.js` connects to MongoDB and starts the API.
 - `server/test` contains integration tests.
 
-Registration uses a conditional database update to check availability and email uniqueness atomically. Event creation returns a random management key once. The server stores its hash and requires the key for edits and deletion. The browser stores management keys and registration IDs locally. Public event responses omit attendee details and key hashes.
+Registration uses a conditional database update to check availability and email uniqueness atomically. Accounts and sessions are stored in MongoDB. Passwords are salted and hashed with scrypt. Sessions use random tokens in HTTP-only, SameSite cookies, with token hashes stored on the server. Event edits and deletion require the owning organizer account. Public event responses omit attendee details and key hashes.
 
 ## Setup
 
@@ -77,10 +79,15 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 | Method | Route | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | API health |
+| POST | `/api/auth/signup` | Create a student or organizer account |
+| POST | `/api/auth/login` | Start a session |
+| POST | `/api/auth/logout` | End a session |
+| GET | `/api/auth/me` | Read the signed-in account |
+| GET | `/api/workspace` | Read account events and registrations |
 | GET | `/api/events` | List events |
 | POST | `/api/events` | Create event and return management key |
-| PATCH | `/api/events/:id` | Update with `X-Event-Key` |
-| DELETE | `/api/events/:id` | Delete with `X-Event-Key` |
+| PATCH | `/api/events/:id` | Update an owned event |
+| DELETE | `/api/events/:id` | Delete an owned event |
 | POST | `/api/events/:id/registrations` | Register name and email |
 | DELETE | `/api/events/:id/registrations/:registrationId` | Cancel registration |
 | POST | `/api/ai/description` | Generate an optional event description draft |
@@ -88,7 +95,7 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 
 ## Known limitations
 
-This is a single-browser prototype without accounts or identity verification. Clearing browser storage loses access to locally saved management keys and registration IDs. Anyone holding a key or registration ID can use its associated action. Seed events have no recoverable management key. Email confirmation, rate limiting and production deployment hardening are future work.
+Organizer roles can be self-selected at signup. Email verification, password reset and organizer approval are not implemented. Older guest events and registrations are not automatically linked to new accounts. Seed events have no recoverable management key. Production deployment requires HTTPS, secure cookies and additional hardening.
 
 ## Code0 development experience
 

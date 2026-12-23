@@ -10,6 +10,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .brand > span:last-child { color: #6144d1; }
 .brand-icon { width: 39px; height: 39px; display: grid; place-items: center; border-radius: 12px; background: #6549d9; color: white; margin-right: 10px; }
 .header-tag { color: #655e78; font-size: 13px; font-weight: 600; border: 1px solid #e5e3ef; padding: 8px 13px; border-radius: 30px; }
+.account-actions { display: flex; align-items: center; gap: 8px; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #27a887; margin-right: 5px; }
 .workspace { display: flex; min-height: calc(100vh - 72px); }
 .sidebar { width: 225px; flex-shrink: 0; background: white; border-right: 1px solid #e5e3ef; padding: 32px 17px; }
@@ -78,7 +79,9 @@ h3 { font-size: 20px; line-height: 1.25; letter-spacing: -.55px; overflow-wrap: 
   .topbar { padding: 0 16px; height: 62px; }
 }
 @media (max-width: 520px) {
-  .header-tag { display: none; }
+  .account-actions .header-tag { display: none; }
+  .brand { font-size: 18px; }
+  .brand-icon { width: 30px; height: 30px; margin-right: 5px; }
   .hero-art { display: none; }
   .hero-copy { padding: 24px; }
   .hero { min-height: 0; }

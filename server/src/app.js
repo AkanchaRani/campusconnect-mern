@@ -5,12 +5,23 @@ import mongoose from 'mongoose';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
 import { generateDescription, sendRegistrationEmail } from './integrations.js';
+import { loadUser, requireUser } from './auth.js';
+import authRoutes from './authRoutes.js';
 import { Event, publicEvent, categories } from './event.js';
 
 const app = express();
 app.use(helmet());
-app.use(cors({ origin: process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173' }));
+const clientOrigin = process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173';
+app.use(cors({ origin: clientOrigin, credentials: true }));
 app.use(express.json({ limit: '32kb' }));
+app.use((req, res, next) => {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('Origin') && req.get('Origin') !== clientOrigin) {
+    return res.status(403).json({ error: 'Origin not allowed.' });
+  }
+  next();
+});
+app.use(loadUser);
+app.use('/api/auth', authRoutes);
 
 const fail = (res, status, message) => res.status(status).json({ error: message });
 const validId = id => mongoose.isValidObjectId(id);
@@ -19,6 +30,7 @@ const pickFields = body => Object.fromEntries(fields.filter(key => Object.hasOwn
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const hash = token => createHash('sha256').update(token).digest('hex');
 function isOwner(req, event) {
+  if (event.ownerId) return Boolean(req.user && String(event.ownerId) === String(req.user._id));
   const token = req.get('X-Event-Key') || '';
   const actual = Buffer.from(hash(token));
   const expected = Buffer.from(event.ownerHash || '');
@@ -33,7 +45,8 @@ app.get('/api/features', (_req, res) => res.json({
 }));
 const aiLimit = rateLimit({ windowMs: 60000, limit: 10, message: { error: 'Too many requests. Try again in a minute.' } });
 const registrationLimit = rateLimit({ windowMs: 600000, limit: 30, message: { error: 'Too many registration requests. Try again later.' } });
-app.post('/api/ai/description', aiLimit, async (req, res) => {
+app.post('/api/ai/description', requireUser, aiLimit, async (req, res) => {
+  if (req.user.role !== 'organizer') return fail(res, 403, 'Organizer account required.');
   if (!process.env.GEMINI_API_KEY) return fail(res, 503, 'Gemini is not configured.');
   const { title, category, venue = '' } = req.body || {};
   if (typeof title !== 'string' || !title.trim() || title.length > 100 ||
@@ -52,13 +65,24 @@ app.get('/api/events', async (req, res) => {
   const events = await Event.find(query).sort({ date: 1 });
   res.json(events.map(publicEvent));
 });
-app.post('/api/events', async (req, res) => {
+app.get('/api/workspace', requireUser, async (req, res) => {
+  const events = await Event.find({ $or: [{ ownerId: req.user._id }, { 'registrations.userId': req.user._id }] });
+  const owned = {}, registrations = {};
+  for (const event of events) {
+    if (String(event.ownerId) === String(req.user._id)) owned[event._id] = true;
+    const registration = event.registrations.find(r => String(r.userId) === String(req.user._id));
+    if (registration) registrations[event._id] = registration._id;
+  }
+  res.json({ owned, registrations });
+});
+app.post('/api/events', requireUser, async (req, res) => {
+  if (req.user.role !== 'organizer') return fail(res, 403, 'Organizer account required.');
   const data = pickFields(req.body || {});
   if (!data.date || !Number.isFinite(Date.parse(data.date)) || new Date(data.date) <= new Date()) {
     return fail(res, 400, 'Choose a valid future date.');
   }
   const ownerKey = randomBytes(32).toString('hex');
-  const event = await Event.create({ ...data, ownerHash: hash(ownerKey) });
+  const event = await Event.create({ ...data, ownerHash: hash(ownerKey), ownerId: req.user._id });
   res.status(201).json({ ...publicEvent(event), ownerKey });
 });
 app.patch('/api/events/:id', async (req, res) => {
@@ -85,10 +109,9 @@ app.delete('/api/events/:id', async (req, res) => {
   await event.deleteOne();
   res.status(204).end();
 });
-app.post('/api/events/:id/registrations', registrationLimit, async (req, res) => {
+app.post('/api/events/:id/registrations', requireUser, registrationLimit, async (req, res) => {
   if (!validId(req.params.id)) return fail(res, 400, 'Invalid event ID.');
-  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
-  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const { name, email } = req.user;
   if (!name || name.length > 80 || email.length > 254 || !emailPattern.test(email)) {
     return fail(res, 400, 'Enter a valid name and email.');
   }
@@ -97,7 +120,7 @@ app.post('/api/events/:id/registrations', registrationLimit, async (req, res) =>
     _id: req.params.id, date: { $gt: new Date() },
     'registrations.email': { $ne: email },
     $expr: { $lt: [{ $size: '$registrations' }, '$capacity'] },
-  }, { $push: { registrations: { name, email } }, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true });
+  }, { $push: { registrations: { name, email, userId: req.user._id } }, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true });
   if (!event) {
     const exists = await Event.findById(req.params.id);
     return fail(res, exists ? 409 : 404, exists ? 'Event is full, past, or already registered.' : 'Event not found.');
@@ -112,6 +135,9 @@ app.delete('/api/events/:id/registrations/:registrationId', async (req, res) => 
   const previous = await Event.findOne({ _id: id, 'registrations._id': registrationId });
   const registration = previous?.registrations.id(registrationId);
   if (!registration) return fail(res, 404, 'Registration not found.');
+  if (registration.userId && (!req.user || String(registration.userId) !== String(req.user._id))) {
+    return fail(res, 403, 'This registration belongs to another account.');
+  }
   const event = await Event.findOneAndUpdate(
     { _id: id, 'registrations._id': registrationId },
     { $pull: { registrations: { _id: registrationId } }, $inc: { __v: 1 } }, { returnDocument: 'after' }

@@ -6,16 +6,15 @@ import { CampusArt, EventArt } from './Art';
 import './style.css';
 
 const categories = ['Technology', 'Cultural', 'Sports', 'Academic', 'Community'];
-function readLocal(key) {
-  try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; }
-}
 function App() {
   const [events, setEvents] = useState([]);
   const [page, setPage] = useState('Discover');
   const [category, setCategory] = useState('All');
   const [search, setSearch] = useState('');
-  const [registrations, setRegistrations] = useState(() => readLocal('cc-registrations'));
-  const [owned, setOwned] = useState(() => readLocal('cc-owned'));
+  const [registrations, setRegistrations] = useState({});
+  const [owned, setOwned] = useState({});
+  const [user, setUser] = useState(null);
+  const [authMode, setAuthMode] = useState(null);
   const [modal, setModal] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -30,22 +29,50 @@ function App() {
   useEffect(() => {
     refresh();
     api('/features').then(setFeatures).catch(() => {});
+    api('/auth/me').then(setUser).catch(() => {});
   }, []);
-  useEffect(() => { localStorage.setItem('cc-registrations', json(registrations)); }, [registrations]);
-  useEffect(() => { localStorage.setItem('cc-owned', json(owned)); }, [owned]);
+  useEffect(() => {
+    if (!user) { setRegistrations({}); setOwned({}); return; }
+    api('/workspace').then(data => {
+      setRegistrations(data.registrations); setOwned(data.owned);
+    }).catch(err => setNotice(err.message));
+  }, [user]);
   useEffect(() => {
     if (!notice) return;
     const timer = setTimeout(() => setNotice(''), 4000);
     return () => clearTimeout(timer);
   }, [notice]);
   useEffect(() => {
-    if (!modal) return;
-    const onKey = e => { if (e.key === 'Escape') setModal(null); };
+    if (!modal && !authMode) return;
+    const onKey = e => { if (e.key === 'Escape') { setModal(null); setAuthMode(null); } };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [modal]);
+  }, [modal, authMode]);
   function navigate(next) { setPage(next); setCategory('All'); setSearch(''); }
-  function open(type, event = null) { setError(''); setModal({ type, event }); }
+  function open(type, event = null) {
+    setError('');
+    if (!user) { setAuthMode('login'); setNotice('Sign in to continue.'); return; }
+    if (['create', 'edit', 'delete'].includes(type) && user.role !== 'organizer') {
+      setNotice('An organizer account is required to manage events.'); return;
+    }
+    setModal({ type, event });
+  }
+  async function signIn(e) {
+    e.preventDefault();
+    const data = Object.fromEntries(new FormData(e.currentTarget));
+    setBusy(true); setError('');
+    try {
+      const account = await api('/auth/' + authMode, { method: 'POST', body: json(data) });
+      setUser(account); setAuthMode(null); setNotice('Signed in successfully.');
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  async function signOut() {
+    try {
+      await api('/auth/logout', { method: 'POST' });
+      setUser(null); navigate('Discover'); setNotice('Signed out.');
+    } catch (err) { setNotice(err.message); }
+  }
   async function submit(e) {
     e.preventDefault();
     const form = Object.fromEntries(new FormData(e.currentTarget));
@@ -55,9 +82,9 @@ function App() {
         const payload = { ...form, capacity: Number(form.capacity), date: new Date(form.date).toISOString() };
         const result = await api(modal.type === 'create' ? '/events' : '/events/' + modal.event._id, {
           method: modal.type === 'create' ? 'POST' : 'PATCH', body: json(payload),
-          headers: modal.type === 'edit' ? { 'X-Event-Key': owned[modal.event._id] } : {},
+          headers: {},
         });
-        if (modal.type === 'create') setOwned(old => ({ ...old, [result._id]: result.ownerKey }));
+        if (modal.type === 'create') setOwned(old => ({ ...old, [result._id]: true }));
         setNotice(modal.type === 'create' ? 'Event published.' : 'Event updated.');
       } else if (modal.type === 'register') {
         const result = await api('/events/' + modal.event._id + '/registrations', { method: 'POST', body: json(form) });
@@ -68,7 +95,7 @@ function App() {
         setRegistrations(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
         setNotice(result.emailStatus === 'sent' ? 'Registration cancelled. Email sent.' : result.emailStatus === 'failed' ? 'Registration cancelled. Email delivery failed.' : 'Registration cancelled.');
       } else if (modal.type === 'delete') {
-        await api('/events/' + modal.event._id, { method: 'DELETE', headers: { 'X-Event-Key': owned[modal.event._id] } });
+        await api('/events/' + modal.event._id, { method: 'DELETE' });
         setOwned(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
         setNotice('Event deleted.');
       }
@@ -87,7 +114,13 @@ function App() {
   return <div className="shell">
     <header className="topbar">
       <div className="brand"><span className="brand-icon"><GraduationCap size={25}/></span>Campus<span>Connect</span></div>
-      <div className="header-tag"><span className="dot"/> Campus workspace</div>
+      <div className="account-actions">{user ? <>
+        <span className="header-tag">{user.name} · {user.role}</span>
+        <button className="secondary" onClick={signOut}>Log out</button>
+      </> : <>
+        <button className="secondary" onClick={() => { setError(''); setAuthMode('login'); }}>Log in</button>
+        <button className="primary" onClick={() => { setError(''); setAuthMode('signup'); }}>Sign up</button>
+      </>}</div>
     </header>
     <div className="workspace">
       <aside className="sidebar">
@@ -130,10 +163,25 @@ function App() {
         <h2 id="dialog-title">{{ create: 'Create event', edit: 'Edit event', register: 'Register for event', cancel: 'Cancel registration', delete: 'Delete event' }[modal.type]}</h2>
         <form onSubmit={submit}>
           {(modal.type === 'create' || modal.type === 'edit') && <EventFields event={modal.event} gemini={features.gemini}/>}
-          {modal.type === 'register' && <><p>{modal.event.title}</p><label>Full name<input autoFocus name="name" required maxLength={80}/></label><label>Email<input name="email" type="email" required maxLength={254}/></label></>}
+          {modal.type === 'register' && <><p>{modal.event.title}</p><p>Register as {user?.name} ({user?.email}).</p></>}
           {(modal.type === 'cancel' || modal.type === 'delete') && <p>Confirm {modal.type === 'delete' ? 'deletion of' : 'cancellation for'} {modal.event.title}.</p>}
           {error && <div className="alert" role="alert">{error}</div>}
           <button className="primary" disabled={busy}>{busy ? 'Saving…' : modal.type === 'create' ? 'Publish event' : modal.type === 'register' ? 'Confirm registration' : 'Confirm'}</button>
+        </form>
+      </section>
+    </div>}
+    {authMode && <div className="overlay">
+      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+        <button className="close" aria-label="Close" onClick={() => { setAuthMode(null); setError(''); }}><X size={20}/></button>
+        <h2 id="auth-title">{authMode === 'login' ? 'Log in' : 'Create account'}</h2>
+        <form onSubmit={signIn}>
+          {authMode === 'signup' && <label>Full name<input name="name" required maxLength={80} autoFocus/></label>}
+          <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email"/></label>
+          <label>Password<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/></label>
+          {authMode === 'signup' && <label>Account type<select name="role" defaultValue="student"><option value="student">Student</option><option value="organizer">Organizer</option></select></label>}
+          {error && <div className="alert" role="alert">{error}</div>}
+          <button className="primary" disabled={busy}>{busy ? 'Please wait…' : authMode === 'login' ? 'Log in' : 'Sign up'}</button>
+          <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode(authMode === 'login' ? 'signup' : 'login'); }}>{authMode === 'login' ? 'Create an account' : 'Already have an account? Log in'}</button>
         </form>
       </section>
     </div>}
