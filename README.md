@@ -11,6 +11,7 @@ CampusConnect is a campus event directory for students and event organizers. It 
 - Register with a name and email. Duplicate registrations and overbooking are rejected.
 - View and cancel registrations from the current browser.
 - Responsive interface with original category illustrations and clear feedback.
+- Optional Gemini-assisted event description drafts and Brevo registration and cancellation emails.
 
 ## Technology
 
@@ -43,6 +44,23 @@ Requirements are Node.js 20.19+ or 22.12+ (a current supported release is recomm
 
 The API runs at `http://127.0.0.1:5000`. Set `VITE_API_URL` in `client/.env.local` to change its base URL, including the `/api` suffix. If the frontend origin changes, update `CLIENT_ORIGIN` in the server environment.
 
+## Optional Gemini and Brevo setup
+
+Add your own credentials to `server/.env` and restart the server. Never commit this file.
+
+```dotenv
+GEMINI_API_KEY=your_key
+GEMINI_MODEL=gemini-2.5-flash
+BREVO_API_KEY=your_key
+BREVO_SENDER_EMAIL=your_verified_sender
+```
+
+Create a Gemini key in [Google AI Studio](https://ai.google.dev/gemini-api/docs/get-started). With the key configured, the event form offers **Draft with Gemini**. The organizer reviews and edits the draft before publishing. Choose a model available to your account using `GEMINI_MODEL`.
+
+For Brevo, create an API key and configure an approved sender in your account. Registration and cancellation trigger transactional emails. A provider failure does not undo the database operation, and the UI reports the delivery failure. Without credentials, these integrations are disabled and the core app still works. Check provider quotas and pricing before enabling them.
+
+Provider calls are covered by mocked tests. Live delivery and generation require your credentials and have not been verified in this environment. See [Gemini documentation](https://ai.google.dev/gemini-api/docs/get-started) and [Brevo documentation](https://developers.brevo.com/docs/send-a-transactional-email).
+
 ## Build and test
 
 ```bash
@@ -65,6 +83,8 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 | DELETE | `/api/events/:id` | Delete with `X-Event-Key` |
 | POST | `/api/events/:id/registrations` | Register name and email |
 | DELETE | `/api/events/:id/registrations/:registrationId` | Cancel registration |
+| POST | `/api/ai/description` | Generate an optional event description draft |
+| GET | `/api/features` | Check integration availability |
 
 ## Known limitations
 

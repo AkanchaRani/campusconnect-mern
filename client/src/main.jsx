@@ -21,12 +21,16 @@ function App() {
   const [notice, setNotice] = useState('');
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [features, setFeatures] = useState({ gemini: false, email: false });
   async function refresh() {
     try { setEvents(await api('/events')); setError(''); }
     catch (err) { setError('Could not load events. Check that the API and database are running.'); }
     finally { setLoading(false); }
   }
-  useEffect(() => { refresh(); }, []);
+  useEffect(() => {
+    refresh();
+    api('/features').then(setFeatures).catch(() => {});
+  }, []);
   useEffect(() => { localStorage.setItem('cc-registrations', json(registrations)); }, [registrations]);
   useEffect(() => { localStorage.setItem('cc-owned', json(owned)); }, [owned]);
   useEffect(() => {
@@ -58,11 +62,11 @@ function App() {
       } else if (modal.type === 'register') {
         const result = await api('/events/' + modal.event._id + '/registrations', { method: 'POST', body: json(form) });
         setRegistrations(old => ({ ...old, [modal.event._id]: result.registrationId }));
-        setNotice('Registration confirmed.');
+        setNotice(result.emailStatus === 'sent' ? 'Registration confirmed. Email sent.' : result.emailStatus === 'failed' ? 'Registration confirmed. Email delivery failed.' : 'Registration confirmed.');
       } else if (modal.type === 'cancel') {
-        await api('/events/' + modal.event._id + '/registrations/' + registrations[modal.event._id], { method: 'DELETE' });
+        const result = await api('/events/' + modal.event._id + '/registrations/' + registrations[modal.event._id], { method: 'DELETE' });
         setRegistrations(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
-        setNotice('Registration cancelled.');
+        setNotice(result.emailStatus === 'sent' ? 'Registration cancelled. Email sent.' : result.emailStatus === 'failed' ? 'Registration cancelled. Email delivery failed.' : 'Registration cancelled.');
       } else if (modal.type === 'delete') {
         await api('/events/' + modal.event._id, { method: 'DELETE', headers: { 'X-Event-Key': owned[modal.event._id] } });
         setOwned(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
@@ -125,7 +129,7 @@ function App() {
         <button className="close" aria-label="Close" onClick={() => setModal(null)}><X size={20}/></button>
         <h2 id="dialog-title">{{ create: 'Create event', edit: 'Edit event', register: 'Register for event', cancel: 'Cancel registration', delete: 'Delete event' }[modal.type]}</h2>
         <form onSubmit={submit}>
-          {(modal.type === 'create' || modal.type === 'edit') && <EventFields event={modal.event}/>}
+          {(modal.type === 'create' || modal.type === 'edit') && <EventFields event={modal.event} gemini={features.gemini}/>}
           {modal.type === 'register' && <><p>{modal.event.title}</p><label>Full name<input autoFocus name="name" required maxLength={80}/></label><label>Email<input name="email" type="email" required maxLength={254}/></label></>}
           {(modal.type === 'cancel' || modal.type === 'delete') && <p>Confirm {modal.type === 'delete' ? 'deletion of' : 'cancellation for'} {modal.event.title}.</p>}
           {error && <div className="alert" role="alert">{error}</div>}
@@ -135,11 +139,31 @@ function App() {
     </div>}
   </div>;
 }
-function EventFields({ event }) {
+function EventFields({ event, gemini }) {
+  const [description, setDescription] = useState(event?.description || '');
+  const [aiMessage, setAiMessage] = useState('');
+  const [generating, setGenerating] = useState(false);
+  async function suggest(e) {
+    const form = e.currentTarget.form;
+    const data = new FormData(form);
+    const title = String(data.get('title') || '').trim();
+    if (!title) { setAiMessage('Enter an event title first.'); return; }
+    setGenerating(true); setAiMessage('');
+    try {
+      const result = await api('/ai/description', {
+        method: 'POST', body: json({ title, category: data.get('category'), venue: data.get('venue') || '' }),
+      });
+      setDescription(result.description);
+      setAiMessage('Draft generated. Review and edit before publishing.');
+    } catch (err) { setAiMessage(err.message); }
+    finally { setGenerating(false); }
+  }
   const date = event ? new Date(new Date(event.date).getTime() - new Date(event.date).getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '';
   return <>
     <label>Title<input autoFocus name="title" required maxLength={100} defaultValue={event?.title}/></label>
-    <label>Description<textarea name="description" required maxLength={1000} defaultValue={event?.description}/></label>
+    <label>Description<textarea name="description" required maxLength={1000} value={description} onChange={e => setDescription(e.target.value)}/></label>
+    {gemini && <button className="secondary" type="button" disabled={generating} onClick={suggest}>{generating ? 'Generating…' : 'Draft with Gemini'}</button>}
+    {aiMessage && <small role="status">{aiMessage}</small>}
     <label>Category<select name="category" defaultValue={event?.category || categories[0]}>{categories.map(c => <option key={c}>{c}</option>)}</select></label>
     <label>Date and time<input name="date" type="datetime-local" required defaultValue={date}/></label>
     <label>Venue<input name="venue" required maxLength={100} defaultValue={event?.venue}/></label>

@@ -3,6 +3,8 @@ import cors from 'cors';
 import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
+import { rateLimit } from 'express-rate-limit';
+import { generateDescription, sendRegistrationEmail } from './integrations.js';
 import { Event, publicEvent, categories } from './event.js';
 
 const app = express();
@@ -25,6 +27,25 @@ function isOwner(req, event) {
 
 app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 app.get('/api/categories', (_req, res) => res.json(categories));
+app.get('/api/features', (_req, res) => res.json({
+  gemini: Boolean(process.env.GEMINI_API_KEY),
+  email: Boolean(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL),
+}));
+const aiLimit = rateLimit({ windowMs: 60000, limit: 10, message: { error: 'Too many requests. Try again in a minute.' } });
+const registrationLimit = rateLimit({ windowMs: 600000, limit: 30, message: { error: 'Too many registration requests. Try again later.' } });
+app.post('/api/ai/description', aiLimit, async (req, res) => {
+  if (!process.env.GEMINI_API_KEY) return fail(res, 503, 'Gemini is not configured.');
+  const { title, category, venue = '' } = req.body || {};
+  if (typeof title !== 'string' || !title.trim() || title.length > 100 ||
+      !categories.includes(category) || typeof venue !== 'string' || venue.length > 100) {
+    return fail(res, 400, 'Enter a title and category first.');
+  }
+  try {
+    res.json({ description: await generateDescription({ title: title.trim(), category, venue }) });
+  } catch {
+    fail(res, 502, 'Gemini could not generate a draft. Try again later.');
+  }
+});
 app.get('/api/events', async (req, res) => {
   const query = {};
   if (req.query.category && categories.includes(req.query.category)) query.category = req.query.category;
@@ -64,10 +85,10 @@ app.delete('/api/events/:id', async (req, res) => {
   await event.deleteOne();
   res.status(204).end();
 });
-app.post('/api/events/:id/registrations', async (req, res) => {
+app.post('/api/events/:id/registrations', registrationLimit, async (req, res) => {
   if (!validId(req.params.id)) return fail(res, 400, 'Invalid event ID.');
-  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
-  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+  const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
   if (!name || name.length > 80 || email.length > 254 || !emailPattern.test(email)) {
     return fail(res, 400, 'Enter a valid name and email.');
   }
@@ -82,17 +103,22 @@ app.post('/api/events/:id/registrations', async (req, res) => {
     return fail(res, exists ? 409 : 404, exists ? 'Event is full, past, or already registered.' : 'Event not found.');
   }
   const registration = event.registrations.find(item => item.email === email);
-  res.status(201).json({ event: publicEvent(event), registrationId: registration._id });
+  const emailStatus = await sendRegistrationEmail({ email, name, event });
+  res.status(201).json({ event: publicEvent(event), registrationId: registration._id, emailStatus });
 });
 app.delete('/api/events/:id/registrations/:registrationId', async (req, res) => {
   const { id, registrationId } = req.params;
   if (!validId(id) || !validId(registrationId)) return fail(res, 400, 'Invalid ID.');
+  const previous = await Event.findOne({ _id: id, 'registrations._id': registrationId });
+  const registration = previous?.registrations.id(registrationId);
+  if (!registration) return fail(res, 404, 'Registration not found.');
   const event = await Event.findOneAndUpdate(
     { _id: id, 'registrations._id': registrationId },
     { $pull: { registrations: { _id: registrationId } }, $inc: { __v: 1 } }, { returnDocument: 'after' }
   );
   if (!event) return fail(res, 404, 'Registration not found.');
-  res.json(publicEvent(event));
+  const emailStatus = await sendRegistrationEmail({ email: registration.email, name: registration.name, event, cancelled: true });
+  res.json({ event: publicEvent(event), emailStatus });
 });
 app.use((_req, res) => fail(res, 404, 'Route not found.'));
 app.use((err, _req, res, _next) => {
