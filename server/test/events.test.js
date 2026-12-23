@@ -78,6 +78,36 @@ test('invalid input returns useful errors', async () => {
   await request(app).post('/api/events').set('Cookie', organizer).send({ ...sample(), title: '' }).expect(400);
   await request(app).delete('/api/events/not-an-id').expect(400);
 });
+test('QR tickets allow only the event owner to check in once', async () => {
+  const { body: event } = await request(app).post('/api/events').set('Cookie', organizer).send(sample()).expect(201);
+  const registration = await request(app).post('/api/events/' + event._id + '/registrations').set('Cookie', student).send({}).expect(201);
+  const code = 'CC:' + event._id + ':' + registration.body.ticketToken;
+  assert.match(registration.body.ticketToken, /^[a-f0-9]{48}$/);
+  const workspace = await request(app).get('/api/workspace').set('Cookie', student).expect(200);
+  assert.equal(workspace.body.tickets[event._id], registration.body.ticketToken);
+  await request(app).post('/api/check-in').set('Cookie', student).send({ code }).expect(403);
+  await request(app).post('/api/check-in').set('Cookie', organizer).send({ code }).expect(200);
+  await request(app).post('/api/check-in').set('Cookie', organizer).send({ code }).expect(409);
+  const analytics = await request(app).get('/api/analytics').set('Cookie', organizer).expect(200);
+  assert.equal(analytics.body.events.find(row => row.id === event._id).attended, 1);
+  await request(app).get('/api/analytics').set('Cookie', student).expect(403);
+});
+test('AI recommendations return only known upcoming events', async () => {
+  const { body: event } = await request(app).post('/api/events').set('Cookie', organizer).send(sample()).expect(201);
+  const previous = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = 'test-key';
+  const fetchMock = mock.method(globalThis, 'fetch', async () => ({
+    ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: JSON.stringify([event._id, 'unknown']) }] } }] }),
+  }));
+  try {
+    await request(app).post('/api/ai/recommendations').set('Cookie', student).send({ interests: ['Unknown'] }).expect(400);
+    const result = await request(app).post('/api/ai/recommendations').set('Cookie', student).send({ interests: ['Technology'] }).expect(200);
+    assert.deepEqual(result.body.events.map(e => e._id), [event._id]);
+  } finally {
+    fetchMock.mock.restore();
+    if (previous === undefined) delete process.env.GEMINI_API_KEY; else process.env.GEMINI_API_KEY = previous;
+  }
+});
 test('email verification and password reset use single-use links', async () => {
   const saved = { key: process.env.BREVO_API_KEY, sender: process.env.BREVO_SENDER_EMAIL };
   process.env.BREVO_API_KEY = 'test-key';

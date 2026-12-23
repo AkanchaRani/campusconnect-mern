@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CalendarDays, Compass, Ticket, LayoutGrid, Plus, Search, MapPin, Users, ArrowUpRight, X, Pencil, Trash2, GraduationCap } from 'lucide-react';
+import { CalendarDays, Compass, Ticket, LayoutGrid, Plus, Search, MapPin, Users, ArrowUpRight, X, Pencil, Trash2, GraduationCap, BarChart3, Sparkles } from 'lucide-react';
 import { api, json } from './api';
 import { CampusArt, EventArt } from './Art';
 import Landing from './Landing';
+import { CalendarView, eventDay, TicketCode, AnalyticsView, Recommendations } from './WorkspaceTools';
 import './style.css';
 
 const categories = ['Technology', 'Cultural', 'Sports', 'Academic', 'Community'];
@@ -14,6 +15,8 @@ function App() {
   const [search, setSearch] = useState('');
   const [registrations, setRegistrations] = useState({});
   const [owned, setOwned] = useState({});
+  const [tickets, setTickets] = useState({});
+  const [selectedDay, setSelectedDay] = useState('');
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState(null);
   const [linkToken, setLinkToken] = useState('');
@@ -45,9 +48,9 @@ function App() {
     }
   }, []);
   useEffect(() => {
-    if (!user) { setRegistrations({}); setOwned({}); return; }
+    if (!user) { setRegistrations({}); setOwned({}); setTickets({}); return; }
     api('/workspace').then(data => {
-      setRegistrations(data.registrations); setOwned(data.owned);
+      setRegistrations(data.registrations); setOwned(data.owned); setTickets(data.tickets || {});
     }).catch(err => setNotice(err.message));
   }, [user]);
   useEffect(() => {
@@ -61,7 +64,7 @@ function App() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [modal, authMode]);
-  function navigate(next) { setPage(next); setCategory('All'); setSearch(''); }
+  function navigate(next) { setPage(next); setCategory('All'); setSearch(''); setSelectedDay(''); }
   function open(type, event = null) {
     setError('');
     if (!user) { setAuthMode('login'); setNotice('Sign in to continue.'); return; }
@@ -114,10 +117,12 @@ function App() {
       } else if (modal.type === 'register') {
         const result = await api('/events/' + modal.event._id + '/registrations', { method: 'POST', body: json(form) });
         setRegistrations(old => ({ ...old, [modal.event._id]: result.registrationId }));
+        setTickets(old => ({ ...old, [modal.event._id]: result.ticketToken }));
         setNotice(result.emailStatus === 'sent' ? 'Registration confirmed. Email sent.' : result.emailStatus === 'failed' ? 'Registration confirmed. Email delivery failed.' : 'Registration confirmed.');
       } else if (modal.type === 'cancel') {
         const result = await api('/events/' + modal.event._id + '/registrations/' + registrations[modal.event._id], { method: 'DELETE' });
         setRegistrations(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
+        setTickets(old => { const next = { ...old }; delete next[modal.event._id]; return next; });
         setNotice(result.emailStatus === 'sent' ? 'Registration cancelled. Email sent.' : result.emailStatus === 'failed' ? 'Registration cancelled. Email delivery failed.' : 'Registration cancelled.');
       } else if (modal.type === 'delete') {
         await api('/events/' + modal.event._id, { method: 'DELETE' });
@@ -132,10 +137,12 @@ function App() {
     if (page === 'My registrations' && !registrations[event._id]) return false;
     if (page === 'Manage events' && !owned[event._id]) return false;
     if (page === 'Discover' && new Date(event.date) <= new Date()) return false;
+    if (page === 'Calendar' && selectedDay && eventDay(event.date) !== selectedDay) return false;
     return (category === 'All' || event.category === category) &&
       [event.title, event.venue, event.organizer].some(value => value.toLowerCase().includes(search.toLowerCase().trim()));
   });
-  const nav = [[Compass, 'Discover'], [Ticket, 'My registrations'], [LayoutGrid, 'Manage events']];
+  const nav = [[Compass, 'Discover'], [CalendarDays, 'Calendar'], [Ticket, 'My registrations'], [Sparkles, 'Recommendations'],
+    ...(user?.role === 'organizer' ? [[LayoutGrid, 'Manage events'], [BarChart3, 'Analytics']] : [])];
   return <div className="shell">
     {!user ? <Landing events={events} onAuth={mode => { setError(''); setAuthMode(mode); }}/> : <>
     <header className="topbar">
@@ -155,10 +162,14 @@ function App() {
         <div className="side-note"><CalendarDays size={21}/><strong>Campus calendar</strong><span>Discover activities happening around your campus.</span></div>
       </aside>
       <main>
+        {page === 'Analytics' ? <><div className="section-head"><div><div className="overline">ORGANIZER WORKSPACE</div><h2>Analytics</h2></div></div><AnalyticsView/></> :
+        page === 'Recommendations' ? <><div className="section-head"><div><div className="overline">FOR YOU</div><h2>Recommendations</h2></div></div>
+          <Recommendations categories={categories} enabled={features.gemini} onRegister={event => open('register', event)}/></> : <>
         {page === 'Discover' && <section className="hero">
           <div className="hero-copy"><div className="eyebrow">CAMPUS LIFE</div><h1>Find your next<br/>campus event.</h1><p>Explore workshops, cultural nights, sports and more. Your campus calendar starts here.</p></div>
           <div className="hero-art"><CampusArt/></div>
         </section>}
+        {page === 'Calendar' && <CalendarView events={events} selected={selectedDay} onSelect={setSelectedDay}/>}
         <div className="section-head">
           <div><div className="overline">{page === 'Discover' ? 'EVENT DIRECTORY' : 'YOUR WORKSPACE'}</div><h2>{page === 'Discover' ? 'Upcoming events' : page}</h2></div>
           <button className="primary" onClick={() => open('create')}><Plus size={18}/> Create event</button>
@@ -176,25 +187,27 @@ function App() {
               <div className="meta"><Users size={16}/>{event.registeredCount} / {event.capacity} registered</div>
               <div className="card-actions">
                 {page === 'Manage events' ? <><button className="secondary" onClick={() => open('edit', event)}><Pencil size={15}/> Edit</button><button className="secondary" onClick={() => open('delete', event)}><Trash2 size={15}/> Delete</button></> :
-                  <button className="secondary" disabled={new Date(event.date) <= new Date() && !registrations[event._id]} onClick={() => open(registrations[event._id] ? 'cancel' : 'register', event)}>{registrations[event._id] ? 'Cancel registration' : 'Register'} <ArrowUpRight size={16}/></button>}
+                  <><button className="secondary" disabled={new Date(event.date) <= new Date() && !registrations[event._id]} onClick={() => open(registrations[event._id] ? 'cancel' : 'register', event)}>{registrations[event._id] ? 'Cancel registration' : 'Register'} <ArrowUpRight size={16}/></button>
+                  {registrations[event._id] && <button className="secondary" onClick={() => open('ticket', event)}><Ticket size={15}/> View ticket</button>}</>}
               </div>
             </div>
           </article>)}</div>}
-      </main>
+      </>}</main>
     </div>
     </>}
     {notice && <div className="toast" role="status">{notice}</div>}
     {modal && <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}>
       <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
         <button className="close" aria-label="Close" onClick={() => setModal(null)}><X size={20}/></button>
-        <h2 id="dialog-title">{{ create: 'Create event', edit: 'Edit event', register: 'Register for event', cancel: 'Cancel registration', delete: 'Delete event' }[modal.type]}</h2>
+        <h2 id="dialog-title">{{ create: 'Create event', edit: 'Edit event', register: 'Register for event', cancel: 'Cancel registration', delete: 'Delete event', ticket: 'Your event ticket' }[modal.type]}</h2>
+        {modal.type === 'ticket' ? <><p>{modal.event.title}</p><TicketCode eventId={modal.event._id} token={tickets[modal.event._id]}/></> :
         <form onSubmit={submit}>
           {(modal.type === 'create' || modal.type === 'edit') && <EventFields event={modal.event} gemini={features.gemini}/>}
           {modal.type === 'register' && <><p>{modal.event.title}</p><p>Register as {user?.name} ({user?.email}).</p></>}
           {(modal.type === 'cancel' || modal.type === 'delete') && <p>Confirm {modal.type === 'delete' ? 'deletion of' : 'cancellation for'} {modal.event.title}.</p>}
           {error && <div className="alert" role="alert">{error}</div>}
           <button className="primary" disabled={busy}>{busy ? 'Saving…' : modal.type === 'create' ? 'Publish event' : modal.type === 'register' ? 'Confirm registration' : 'Confirm'}</button>
-        </form>
+        </form>}
       </section>
     </div>}
     {authMode && <div className="overlay">

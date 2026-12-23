@@ -1,0 +1,35 @@
+.tools-stack { display: grid; gap: 18px; }
+.tool-panel, .stat-card { background: #fff; border: 1px solid #e3e1ed; border-radius: 16px; padding: 20px; }
+.tool-panel { margin-bottom: 18px; }
+.tool-panel h2 { display: flex; align-items: center; gap: 9px; font-size: 23px; }
+.tool-heading, .tool-actions { display: flex; align-items: center; gap: 8px; }
+.tool-heading { justify-content: space-between; margin-bottom: 15px; }
+.tool-help { color: #665f77; font-size: 14px; line-height: 1.5; margin-top: 10px; }
+.calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.weekday { font-size: 12px; font-weight: 700; color: #74698b; padding: 6px; text-align: center; }
+.calendar-day { min-height: 59px; border: 1px solid #e5e0f1; border-radius: 9px; background: #f9f7ff; color: #33294e; text-align: left; padding: 8px; font-weight: 650; }
+.calendar-day small { display: block; color: #6546c5; font-size: 10px; margin-top: 3px; }
+.calendar-day.chosen { border-color: #6244cc; background: #eae2ff; }
+.stat-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.stat-card { display: grid; gap: 7px; }
+.stat-card span, .bar-row span { color: #665f77; font-size: 13px; }
+.stat-card strong { font-size: 30px; color: #6044c3; }
+.bar-row { display: grid; gap: 6px; margin-top: 16px; }
+.bar-row > div:first-child { display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.bar-track { position: relative; height: 10px; background: #efecf7; border-radius: 8px; overflow: hidden; }
+.bar-track span, .bar-track i { position: absolute; left: 0; height: 100%; border-radius: 8px; background: #8066e5; }
+.bar-track i { background: #29a887; }
+.upload-label { cursor: pointer; margin: 12px 0; }
+.upload-label input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.upload-label:focus-within { outline: 3px solid #927bf5; }
+.check-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.check-form input { flex: 1; min-width: 150px; border: 1px solid #d9d5e6; border-radius: 9px; padding: 10px; }
+.ticket-code { display: grid; justify-items: center; gap: 12px; margin-top: 14px; text-align: center; }
+.ticket-code svg { background: white; padding: 8px; border: 1px solid #e3e1ed; border-radius: 10px; }
+.ticket-code details { max-width: 100%; font-size: 12px; overflow-wrap: anywhere; }
+@media (max-width: 650px) {
+  .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tool-panel, .stat-card { padding: 12px; }
+  .calendar-day { min-height: 42px; padding: 4px; font-size: 12px; }
+  .calendar-day small { font-size: 8px; }
+}

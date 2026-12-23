@@ -6,6 +6,8 @@ const registrationSchema = new mongoose.Schema({
   name: { type: String, required: true, trim: true, maxlength: 80 },
   email: { type: String, required: true, lowercase: true, trim: true },
   userId: { type: mongoose.Schema.Types.ObjectId },
+  ticketToken: { type: String },
+  checkedInAt: { type: Date, default: null },
 }, { timestamps: true });
 
 const eventSchema = new mongoose.Schema({

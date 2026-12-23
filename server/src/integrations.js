@@ -42,6 +42,27 @@ export async function generateDescription({ title, category, venue }) {
   return text.slice(0, 1000);
 }
 
+export async function recommendEvents(interests, events) {
+  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const candidates = events.map(event => ({
+    id: String(event._id), title: event.title, category: event.category, date: event.date,
+  }));
+  const response = await fetch('https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-goog-api-key': process.env.GEMINI_API_KEY },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: 'Rank up to five event IDs for these interests. Use only provided IDs. Data: ' + JSON.stringify({ interests, candidates }) }] }],
+      generationConfig: { responseMimeType: 'application/json', responseSchema: { type: 'ARRAY', items: { type: 'STRING' } } },
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!response.ok) throw new Error('Recommendation request failed.');
+  const result = await response.json();
+  const ids = JSON.parse(result.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '[]');
+  if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) throw new Error('Invalid recommendation response.');
+  return ids;
+}
+
 export async function sendRegistrationEmail({ email, name, event, cancelled = false }) {
   if (!process.env.BREVO_API_KEY || !process.env.BREVO_SENDER_EMAIL) return 'disabled';
   const subject = cancelled ? 'CampusConnect registration cancelled' : 'CampusConnect registration confirmed';

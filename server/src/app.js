@@ -4,7 +4,7 @@ import helmet from 'helmet';
 import mongoose from 'mongoose';
 import { randomBytes, createHash, timingSafeEqual } from 'node:crypto';
 import { rateLimit } from 'express-rate-limit';
-import { generateDescription, sendRegistrationEmail } from './integrations.js';
+import { generateDescription, recommendEvents, sendRegistrationEmail } from './integrations.js';
 import { loadUser, requireUser } from './auth.js';
 import authRoutes from './authRoutes.js';
 import { Event, publicEvent, categories } from './event.js';
@@ -59,6 +59,23 @@ app.post('/api/ai/description', requireUser, aiLimit, async (req, res) => {
     fail(res, 502, 'Gemini could not generate a draft. Try again later.');
   }
 });
+app.post('/api/ai/recommendations', requireUser, aiLimit, async (req, res) => {
+  if (!process.env.GEMINI_API_KEY) return fail(res, 503, 'Gemini is not configured.');
+  const interests = req.body?.interests;
+  if (!Array.isArray(interests) || !interests.length || interests.length > categories.length ||
+      !interests.every(item => categories.includes(item))) return fail(res, 400, 'Select at least one valid interest.');
+  const candidates = await Event.find({
+    date: { $gt: new Date() }, 'registrations.userId': { $ne: req.user._id },
+    $expr: { $lt: [{ $size: '$registrations' }, '$capacity'] },
+  }).sort({ date: 1 }).limit(30);
+  if (!candidates.length) return res.json({ events: [] });
+  try {
+    const ids = await recommendEvents(interests, candidates);
+    const byId = new Map(candidates.map(event => [String(event._id), event]));
+    const events = [...new Set(ids)].filter(id => byId.has(id)).slice(0, 5).map(id => publicEvent(byId.get(id)));
+    res.json({ events });
+  } catch { fail(res, 502, 'Gemini recommendations are unavailable. Try again later.'); }
+});
 app.get('/api/events', async (req, res) => {
   const query = {};
   if (req.query.category && categories.includes(req.query.category)) query.category = req.query.category;
@@ -67,13 +84,39 @@ app.get('/api/events', async (req, res) => {
 });
 app.get('/api/workspace', requireUser, async (req, res) => {
   const events = await Event.find({ $or: [{ ownerId: req.user._id }, { 'registrations.userId': req.user._id }] });
-  const owned = {}, registrations = {};
+  const owned = {}, registrations = {}, tickets = {};
   for (const event of events) {
     if (String(event.ownerId) === String(req.user._id)) owned[event._id] = true;
     const registration = event.registrations.find(r => String(r.userId) === String(req.user._id));
-    if (registration) registrations[event._id] = registration._id;
+    if (registration) {
+      registrations[event._id] = registration._id;
+      if (registration.ticketToken) tickets[event._id] = registration.ticketToken;
+    }
   }
-  res.json({ owned, registrations });
+  res.json({ owned, registrations, tickets });
+});
+app.get('/api/analytics', requireUser, async (req, res) => {
+  if (req.user.role !== 'organizer') return fail(res, 403, 'Organizer account required.');
+  const events = await Event.find({ ownerId: req.user._id }).sort({ date: 1 });
+  const rows = events.map(event => ({
+    id: event._id, title: event.title, capacity: event.capacity,
+    registered: event.registrations.length,
+    attended: event.registrations.filter(r => r.checkedInAt).length,
+  }));
+  res.json({ events: rows });
+});
+app.post('/api/check-in', requireUser, registrationLimit, async (req, res) => {
+  if (req.user.role !== 'organizer') return fail(res, 403, 'Organizer account required.');
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  const match = /^CC:([a-f0-9]{24}):([a-f0-9]{48})$/.exec(code);
+  if (!match) return fail(res, 400, 'Invalid ticket code.');
+  const [, id, token] = match;
+  const event = await Event.findOneAndUpdate({
+    _id: id, ownerId: req.user._id,
+    registrations: { $elemMatch: { ticketToken: token, checkedInAt: null } },
+  }, { $set: { 'registrations.$.checkedInAt': new Date() }, $inc: { __v: 1 } }, { returnDocument: 'after' });
+  if (!event) return fail(res, 409, 'Ticket is invalid, already checked in, or belongs to another event.');
+  res.json({ message: 'Checked in successfully.', eventTitle: event.title });
 });
 app.post('/api/events', requireUser, async (req, res) => {
   if (req.user.role !== 'organizer') return fail(res, 403, 'Organizer account required.');
@@ -120,14 +163,14 @@ app.post('/api/events/:id/registrations', requireUser, registrationLimit, async 
     _id: req.params.id, date: { $gt: new Date() },
     'registrations.email': { $ne: email },
     $expr: { $lt: [{ $size: '$registrations' }, '$capacity'] },
-  }, { $push: { registrations: { name, email, userId: req.user._id } }, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true });
+  }, { $push: { registrations: { name, email, userId: req.user._id, ticketToken: randomBytes(24).toString('hex') } }, $inc: { __v: 1 } }, { returnDocument: 'after', runValidators: true });
   if (!event) {
     const exists = await Event.findById(req.params.id);
     return fail(res, exists ? 409 : 404, exists ? 'Event is full, past, or already registered.' : 'Event not found.');
   }
   const registration = event.registrations.find(item => item.email === email);
   const emailStatus = await sendRegistrationEmail({ email, name, event });
-  res.status(201).json({ event: publicEvent(event), registrationId: registration._id, emailStatus });
+  res.status(201).json({ event: publicEvent(event), registrationId: registration._id, ticketToken: registration.ticketToken, emailStatus });
 });
 app.delete('/api/events/:id/registrations/:registrationId', async (req, res) => {
   const { id, registrationId } = req.params;

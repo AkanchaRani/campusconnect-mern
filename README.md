@@ -19,6 +19,10 @@ The public landing page includes event previews and account entry points. After 
 - Organizer accounts can create and manage their own events. Signed-in users can register and view their registrations across browsers.
 - Responsive interface with original category illustrations and clear feedback.
 - Optional Gemini-assisted event description drafts and Brevo registration and cancellation emails.
+- Monthly calendar with date filtering.
+- QR tickets for new registrations and organizer-only, single-use check-in.
+- Organizer analytics for registrations, attendance and remaining seats.
+- Gemini-ranked event recommendations based on selected interests.
 
 ## Technology
 
@@ -68,6 +72,12 @@ For Brevo, create an API key and configure an approved sender in your account. R
 
 With Brevo configured, signup sends a verification link valid for 24 hours. Password reset links expire after one hour. Both links are single-use. Set `CLIENT_ORIGIN` to the exact frontend URL so links open the correct app. Without Brevo, local development permits signup without verification. Production requires Brevo configuration for new accounts.
 
+### Calendar, tickets and analytics
+
+Open **Calendar** to navigate months and select a date. After registering, open **My registrations** and choose **View ticket**. An organizer can open **Analytics**, upload a QR image or paste the ticket code, then confirm check-in. Each ticket can be checked in once by its event owner. Older registrations do not have QR tickets and must be registered again to obtain one.
+
+Under **Recommendations**, select interests and request a ranking. Gemini receives event IDs, titles, categories and dates along with the selected interests. Attendee names and emails are excluded. The server accepts only IDs from the candidate events.
+
 Provider calls are covered by mocked tests. Live delivery and generation require your credentials and have not been verified in this environment. See [Gemini documentation](https://ai.google.dev/gemini-api/docs/get-started) and [Brevo documentation](https://developers.brevo.com/docs/send-a-transactional-email).
 
 ## Build and test
@@ -95,6 +105,8 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 | POST | `/api/auth/forgot-password` | Request a password reset link |
 | POST | `/api/auth/reset-password` | Set a new password using a single-use token |
 | GET | `/api/workspace` | Read account events and registrations |
+| GET | `/api/analytics` | Read the organizer's event statistics |
+| POST | `/api/check-in` | Check in an owned event's ticket |
 | GET | `/api/events` | List events |
 | POST | `/api/events` | Create event and return management key |
 | PATCH | `/api/events/:id` | Update an owned event |
@@ -102,6 +114,7 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 | POST | `/api/events/:id/registrations` | Register name and email |
 | DELETE | `/api/events/:id/registrations/:registrationId` | Cancel registration |
 | POST | `/api/ai/description` | Generate an optional event description draft |
+| POST | `/api/ai/recommendations` | Rank upcoming events for selected interests |
 | GET | `/api/features` | Check integration availability |
 
 ## Known limitations
