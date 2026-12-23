@@ -41,6 +41,7 @@ app.get('/api/health', (_req, res) => res.json({ status: 'ok' }));
 app.get('/api/categories', (_req, res) => res.json(categories));
 app.get('/api/features', (_req, res) => res.json({
   gemini: Boolean(process.env.GEMINI_API_KEY),
+  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   email: Boolean(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL),
 }));
 const aiLimit = rateLimit({ windowMs: 60000, limit: 10, message: { error: 'Too many requests. Try again in a minute.' } });
