@@ -8,6 +8,11 @@ const userSchema = new mongoose.Schema({
   email: { type: String, required: true, unique: true, lowercase: true, trim: true },
   passwordHash: { type: String, required: true, select: false },
   role: { type: String, enum: ['student', 'organizer'], required: true },
+  emailVerified: { type: Boolean, default: false },
+  verificationHash: { type: String, select: false },
+  verificationExpires: { type: Date, select: false },
+  resetHash: { type: String, select: false },
+  resetExpires: { type: Date, select: false },
 }, { timestamps: true });
 const sessionSchema = new mongoose.Schema({
   tokenHash: { type: String, required: true, unique: true },
@@ -15,8 +20,8 @@ const sessionSchema = new mongoose.Schema({
   expiresAt: { type: Date, required: true, index: { expires: 0 } },
 });
 export const User = mongoose.model('User', userSchema);
-const Session = mongoose.model('Session', sessionSchema);
-const digest = value => createHash('sha256').update(value).digest('hex');
+export const Session = mongoose.model('Session', sessionSchema);
+export const digest = value => createHash('sha256').update(value).digest('hex');
 const lifetime = 7 * 24 * 60 * 60 * 1000;
 const cookieOptions = () => ({
   httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/',
@@ -53,6 +58,7 @@ export async function loadUser(req, _res, next) {
   if (token && /^[a-f0-9]{64}$/.test(token)) {
     const session = await Session.findOne({ tokenHash: digest(token), expiresAt: { $gt: new Date() } });
     if (session) req.user = await User.findById(session.userId);
+    if (req.user?.emailVerified === false) req.user = null;
   }
   next();
 }

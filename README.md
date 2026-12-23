@@ -9,8 +9,9 @@ CampusConnect is a campus event directory for students and event organizers. It 
 - Browse upcoming events and filter by category or search by title, venue and organizer.
 - Create, edit and delete events with date, capacity and required-field validation.
 - Register with a name and email. Duplicate registrations and overbooking are rejected.
-- View and cancel registrations from the current browser.
+- View and cancel registrations from the signed-in account.
 - Sign up, log in and log out with student or organizer accounts.
+- Verify email addresses, resend verification links and reset passwords using Brevo.
 - Organizer accounts can create and manage their own events. Signed-in users can register and view their registrations across browsers.
 - Responsive interface with original category illustrations and clear feedback.
 - Optional Gemini-assisted event description drafts and Brevo registration and cancellation emails.
@@ -61,6 +62,8 @@ Create a Gemini key in [Google AI Studio](https://ai.google.dev/gemini-api/docs/
 
 For Brevo, create an API key and configure an approved sender in your account. Registration and cancellation trigger transactional emails. A provider failure does not undo the database operation, and the UI reports the delivery failure. Without credentials, these integrations are disabled and the core app still works. Check provider quotas and pricing before enabling them.
 
+With Brevo configured, signup sends a verification link valid for 24 hours. Password reset links expire after one hour. Both links are single-use. Set `CLIENT_ORIGIN` to the exact frontend URL so links open the correct app. Without Brevo, local development permits signup without verification. Production requires Brevo configuration for new accounts.
+
 Provider calls are covered by mocked tests. Live delivery and generation require your credentials and have not been verified in this environment. See [Gemini documentation](https://ai.google.dev/gemini-api/docs/get-started) and [Brevo documentation](https://developers.brevo.com/docs/send-a-transactional-email).
 
 ## Build and test
@@ -83,6 +86,10 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 | POST | `/api/auth/login` | Start a session |
 | POST | `/api/auth/logout` | End a session |
 | GET | `/api/auth/me` | Read the signed-in account |
+| POST | `/api/auth/verify` | Verify an email using a single-use token |
+| POST | `/api/auth/resend-verification` | Request a new verification link |
+| POST | `/api/auth/forgot-password` | Request a password reset link |
+| POST | `/api/auth/reset-password` | Set a new password using a single-use token |
 | GET | `/api/workspace` | Read account events and registrations |
 | GET | `/api/events` | List events |
 | POST | `/api/events` | Create event and return management key |
@@ -95,7 +102,7 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 
 ## Known limitations
 
-Organizer roles can be self-selected at signup. Email verification, password reset and organizer approval are not implemented. Older guest events and registrations are not automatically linked to new accounts. Seed events have no recoverable management key. Production deployment requires HTTPS, secure cookies and additional hardening.
+Organizer roles can be self-selected at signup. Organizer approval is not implemented. Older guest events and registrations are not automatically linked to new accounts. Seed events have no recoverable management key. Production deployment requires HTTPS, secure cookies and additional hardening. Live Brevo delivery and Gemini generation require valid credentials and remain to be checked in the configured environment.
 
 ## Code0 development experience
 

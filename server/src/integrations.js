@@ -1,4 +1,25 @@
 // External services are optional in local development. Secrets stay on the server.
+export function emailConfigured() {
+  return Boolean(process.env.BREVO_API_KEY && process.env.BREVO_SENDER_EMAIL);
+}
+export async function sendAccountEmail(email, kind, token) {
+  if (!emailConfigured()) return 'disabled';
+  const base = (process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173').replace(/\/$/, '');
+  const link = base + '/#' + kind + '=' + encodeURIComponent(token);
+  const subject = kind === 'verify' ? 'Verify your CampusConnect email' : 'Reset your CampusConnect password';
+  const textContent = kind === 'verify'
+    ? 'Verify your email using this link within 24 hours:\n' + link
+    : 'Reset your password using this link within 1 hour. If you did not request this, ignore this email.\n' + link;
+  try {
+    const response = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'api-key': process.env.BREVO_API_KEY },
+      body: JSON.stringify({ sender: { name: 'CampusConnect', email: process.env.BREVO_SENDER_EMAIL }, to: [{ email }], subject, textContent }),
+      signal: AbortSignal.timeout(8000),
+    });
+    return response.ok ? 'sent' : 'failed';
+  } catch { return 'failed'; }
+}
 export async function generateDescription({ title, category, venue }) {
   if (!process.env.GEMINI_API_KEY) throw new Error('Gemini is not configured.');
   const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';

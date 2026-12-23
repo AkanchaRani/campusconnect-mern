@@ -1,4 +1,4 @@
-import { test, before, after } from 'node:test';
+import { test, before, after, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import request from 'supertest';
@@ -77,4 +77,36 @@ test('invalid input returns useful errors', async () => {
   await request(app).post('/api/events').set('Cookie', organizer).send({ ...sample(), category: 'Unknown' }).expect(400);
   await request(app).post('/api/events').set('Cookie', organizer).send({ ...sample(), title: '' }).expect(400);
   await request(app).delete('/api/events/not-an-id').expect(400);
+});
+test('email verification and password reset use single-use links', async () => {
+  const saved = { key: process.env.BREVO_API_KEY, sender: process.env.BREVO_SENDER_EMAIL };
+  process.env.BREVO_API_KEY = 'test-key';
+  process.env.BREVO_SENDER_EMAIL = 'sender@example.com';
+  const messages = [];
+  const fetchMock = mock.method(globalThis, 'fetch', async (_url, options) => {
+    messages.push(JSON.parse(options.body));
+    return { ok: true };
+  });
+  try {
+    const email = 'verify@example.com';
+    const password = 'original-password';
+    const signup = await request(app).post('/api/auth/signup').send({ name: 'Verify', email, password, role: 'student' }).expect(201);
+    assert.equal(signup.body.verificationRequired, true);
+    await request(app).post('/api/auth/login').send({ email, password }).expect(403);
+    const verify = messages[0].textContent.match(/#verify=([a-f0-9]{64})/)[1];
+    await request(app).post('/api/auth/verify').send({ token: verify }).expect(200);
+    await request(app).post('/api/auth/verify').send({ token: verify }).expect(400);
+    const login = await request(app).post('/api/auth/login').send({ email, password }).expect(200);
+    const cookie = login.headers['set-cookie'][0].split(';')[0];
+    await request(app).post('/api/auth/forgot-password').send({ email }).expect(200);
+    const reset = messages[1].textContent.match(/#reset=([a-f0-9]{64})/)[1];
+    await request(app).post('/api/auth/reset-password').send({ token: reset, password: 'new-password-123' }).expect(200);
+    await request(app).post('/api/auth/reset-password').send({ token: reset, password: 'new-password-123' }).expect(400);
+    await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
+    await request(app).post('/api/auth/login').send({ email, password: 'new-password-123' }).expect(200);
+  } finally {
+    fetchMock.mock.restore();
+    if (saved.key === undefined) delete process.env.BREVO_API_KEY; else process.env.BREVO_API_KEY = saved.key;
+    if (saved.sender === undefined) delete process.env.BREVO_SENDER_EMAIL; else process.env.BREVO_SENDER_EMAIL = saved.sender;
+  }
 });

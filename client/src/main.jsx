@@ -15,6 +15,7 @@ function App() {
   const [owned, setOwned] = useState({});
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState(null);
+  const [linkToken, setLinkToken] = useState('');
   const [modal, setModal] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -30,6 +31,17 @@ function App() {
     refresh();
     api('/features').then(setFeatures).catch(() => {});
     api('/auth/me').then(setUser).catch(() => {});
+    const fragment = new URLSearchParams(window.location.hash.slice(1));
+    const verify = fragment.get('verify');
+    const reset = fragment.get('reset');
+    if (verify || reset) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+      if (verify) {
+        api('/auth/verify', { method: 'POST', body: json({ token: verify }) })
+          .then(() => setNotice('Email verified. You can log in.'))
+          .catch(err => setNotice(err.message));
+      } else { setLinkToken(reset); setAuthMode('reset'); }
+    }
   }, []);
   useEffect(() => {
     if (!user) { setRegistrations({}); setOwned({}); return; }
@@ -62,8 +74,20 @@ function App() {
     const data = Object.fromEntries(new FormData(e.currentTarget));
     setBusy(true); setError('');
     try {
-      const account = await api('/auth/' + authMode, { method: 'POST', body: json(data) });
-      setUser(account); setAuthMode(null); setNotice('Signed in successfully.');
+      if (['forgot', 'resend', 'reset'].includes(authMode)) {
+        const route = { forgot: 'forgot-password', resend: 'resend-verification', reset: 'reset-password' }[authMode];
+        const result = await api('/auth/' + route, { method: 'POST', body: json({ ...data, token: linkToken }) });
+        setNotice(result.message || 'Password updated. Please log in.');
+        setLinkToken(''); setAuthMode(null);
+      } else {
+        const result = await api('/auth/' + authMode, { method: 'POST', body: json(data) });
+        if (result.verificationRequired) {
+          setNotice(result.emailStatus === 'sent' ? 'Check your email to verify your account.' : 'Verification email failed. Use resend verification to try again.');
+          setAuthMode('login');
+        } else {
+          setUser(result.user || result); setAuthMode(null); setNotice('Signed in successfully.');
+        }
+      }
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
@@ -173,15 +197,19 @@ function App() {
     {authMode && <div className="overlay">
       <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title">
         <button className="close" aria-label="Close" onClick={() => { setAuthMode(null); setError(''); }}><X size={20}/></button>
-        <h2 id="auth-title">{authMode === 'login' ? 'Log in' : 'Create account'}</h2>
+        <h2 id="auth-title">{{ login: 'Log in', signup: 'Create account', forgot: 'Forgot password', reset: 'Reset password', resend: 'Resend verification' }[authMode]}</h2>
         <form onSubmit={signIn}>
           {authMode === 'signup' && <label>Full name<input name="name" required maxLength={80} autoFocus/></label>}
-          <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email"/></label>
-          <label>Password<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/></label>
+          {authMode !== 'reset' && <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email"/></label>}
+          {['login', 'signup', 'reset'].includes(authMode) && <label>Password<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/></label>}
           {authMode === 'signup' && <label>Account type<select name="role" defaultValue="student"><option value="student">Student</option><option value="organizer">Organizer</option></select></label>}
           {error && <div className="alert" role="alert">{error}</div>}
-          <button className="primary" disabled={busy}>{busy ? 'Please wait…' : authMode === 'login' ? 'Log in' : 'Sign up'}</button>
-          <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode(authMode === 'login' ? 'signup' : 'login'); }}>{authMode === 'login' ? 'Create an account' : 'Already have an account? Log in'}</button>
+          <button className="primary" disabled={busy}>{busy ? 'Please wait…' : { login: 'Log in', signup: 'Sign up', forgot: 'Send reset link', reset: 'Set password', resend: 'Send verification link' }[authMode]}</button>
+          {authMode === 'login' && <>
+            <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode('forgot'); }}>Forgot password?</button>
+            <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode('resend'); }}>Resend verification</button>
+          </>}
+          <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode(authMode === 'login' ? 'signup' : 'login'); }}>{authMode === 'login' ? 'Create an account' : 'Back to log in'}</button>
         </form>
       </section>
     </div>}
