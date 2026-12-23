@@ -22,6 +22,10 @@ function App() {
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState(null);
   const [linkToken, setLinkToken] = useState('');
+  const [ticketLink, setTicketLink] = useState(() => {
+    const code = new URLSearchParams(window.location.hash.slice(1)).get('ticket');
+    return code || sessionStorage.getItem('cc-pending-ticket') || '';
+  });
   const [modal, setModal] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -36,10 +40,14 @@ function App() {
   useEffect(() => {
     refresh();
     api('/features').then(setFeatures).catch(() => {});
-    api('/auth/me').then(setUser).catch(() => {});
+    api('/auth/me').then(setUser).catch(() => { if (ticketLink) setAuthMode('login'); });
     const fragment = new URLSearchParams(window.location.hash.slice(1));
     const verify = fragment.get('verify');
     const reset = fragment.get('reset');
+    if (fragment.get('ticket')) {
+      sessionStorage.setItem('cc-pending-ticket', fragment.get('ticket'));
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
     if (verify || reset) {
       window.history.replaceState(null, '', window.location.pathname + window.location.search);
       if (verify) {
@@ -49,6 +57,14 @@ function App() {
       } else { setLinkToken(reset); setAuthMode('reset'); }
     }
   }, []);
+  useEffect(() => {
+    if (!ticketLink || !user) return;
+    if (user.role === 'organizer') setPage('Analytics');
+    else { setNotice('Sign in with an organizer account to verify this ticket.'); setAuthMode('login'); }
+  }, [user, ticketLink]);
+  function consumeTicketLink() {
+    sessionStorage.removeItem('cc-pending-ticket'); setTicketLink('');
+  }
   useEffect(() => {
     if (!user) { setRegistrations({}); setOwned({}); setTickets({}); return; }
     api('/workspace').then(data => {
@@ -158,7 +174,7 @@ function App() {
         <div className="side-note"><span className="side-note-icon"><CalendarDays size={20}/></span><strong>Campus calendar</strong><span>Plan your next campus activity.</span><button onClick={() => navigate('Calendar')}>Open calendar →</button></div>
       </aside>
       <main>
-        {page === 'Analytics' ? <><div className="section-head"><div><div className="overline">ORGANIZER WORKSPACE</div><h2>Analytics</h2></div></div><AnalyticsView/></> :
+        {page === 'Analytics' ? <><div className="section-head"><div><div className="overline">ORGANIZER WORKSPACE</div><h2>Analytics</h2></div></div><AnalyticsView initialCode={ticketLink} onLinkConsumed={consumeTicketLink}/></> :
         page === 'Recommendations' ? <><div className="section-head"><div><div className="overline">FOR YOU</div><h2>Recommendations</h2></div></div>
           <Recommendations categories={categories} enabled={features.gemini} onRegister={event => open('register', event)}/></> : <>
         {page === 'Discover' && <DashboardWelcome user={user} events={events} registrations={registrations} owned={owned} onNavigate={navigate} onCreate={() => open('create')}/>}

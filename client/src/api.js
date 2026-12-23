@@ -1,4 +1,4 @@
-const base = import.meta.env.VITE_API_URL || 'http://127.0.0.1:5000/api';
+const base = import.meta.env.VITE_API_URL || `http://${window.location.hostname}:5000/api`;
 
 export async function api(path, options = {}) {
   const response = await fetch(base + path, {

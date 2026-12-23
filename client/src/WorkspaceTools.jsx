@@ -38,11 +38,19 @@ export function CalendarView({ events, selected, onSelect }) {
 }
 export const eventDay = value => dayKey(new Date(value));
 
+function ticketCodeFromScan(value) {
+  if (typeof value !== 'string') return '';
+  if (value.startsWith('CC:')) return value;
+  try { return new URLSearchParams(new URL(value).hash.slice(1)).get('ticket') || ''; }
+  catch { return ''; }
+}
 export function TicketCode({ eventId, token }) {
   const code = 'CC:' + eventId + ':' + token;
+  const link = new URL(import.meta.env.VITE_PUBLIC_APP_URL || window.location.origin);
+  link.hash = 'ticket=' + encodeURIComponent(code);
   const [copied, setCopied] = useState(false);
   return <div className="ticket-code">
-    {token ? <><QRCodeSVG value={code} size={190} level="M"/><p>Show this QR code to the event organizer.</p>
+    {token ? <><QRCodeSVG value={link.toString()} size={210} level="M"/><p>Show this QR code to the event organizer.</p>
       <button className="secondary" onClick={async () => { try { await navigator.clipboard.writeText(code); setCopied(true); } catch { setCopied(false); } }}>{copied ? 'Copied' : 'Copy ticket code'}</button>
       <details><summary>Show code</summary><code>{code}</code></details>
     </> : <p>This older registration has no QR ticket. Cancel and register again to receive one.</p>}
@@ -74,9 +82,10 @@ function CameraScanner({ onScan, onClose }) {
             ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
             const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
             const result = jsQR(image.data, image.width, image.height);
-            if (result?.data.startsWith('CC:')) {
+            const code = ticketCodeFromScan(result?.data);
+            if (code) {
               stopped = true; stream.getTracks().forEach(track => track.stop());
-              callback.current(result.data); return;
+              callback.current(code); return;
             }
           }
           frame = requestAnimationFrame(scan);
@@ -93,7 +102,7 @@ function CameraScanner({ onScan, onClose }) {
   return <div className="camera-scanner"><video ref={video} muted playsInline aria-label="QR camera preview"/>
     {error && <p role="alert">{error}</p>}<button className="secondary" onClick={onClose}>Close camera</button></div>;
 }
-export function AnalyticsView() {
+export function AnalyticsView({ initialCode, onLinkConsumed }) {
   const [rows, setRows] = useState([]);
   const [message, setMessage] = useState('');
   const [code, setCode] = useState('');
@@ -102,6 +111,9 @@ export function AnalyticsView() {
   const [preview, setPreview] = useState(null);
   function refresh() { api('/analytics').then(data => setRows(data.events)).catch(err => setMessage(err.message)); }
   useEffect(refresh, []);
+  useEffect(() => {
+    if (initialCode) { verify(initialCode); onLinkConsumed(); }
+  }, [initialCode]);
   const totals = rows.reduce((a, row) => ({
     registered: a.registered + row.registered, attended: a.attended + row.attended, capacity: a.capacity + row.capacity,
   }), { registered: 0, attended: 0, capacity: 0 });
@@ -132,8 +144,9 @@ export function AnalyticsView() {
       const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const { default: jsQR } = await import('jsqr');
       const result = jsQR(image.data, image.width, image.height);
-      if (!result) throw new Error('No QR code found in the image.');
-      await verify(result.data);
+      const code = ticketCodeFromScan(result?.data);
+      if (!code) throw new Error('No CampusConnect ticket found in the image.');
+      await verify(code);
     } catch (err) { setMessage(err.message); }
     e.target.value = '';
   }

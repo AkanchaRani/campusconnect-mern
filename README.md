@@ -78,6 +78,12 @@ With Brevo configured, signup sends a verification link valid for 24 hours. Pass
 
 Open **Calendar** to navigate months and select a date. After registering, open **My registrations** and choose **View ticket**. An organizer can open **Analytics**, scan with the camera, upload a QR image or paste the ticket code. Verification shows the student, event and registration status before the organizer confirms check-in. Each ticket can be checked in once by its event owner. Older registrations do not have QR tickets and must be registered again to obtain one.
 
+### Scanning with a phone
+
+New ticket QR codes contain a link to the app. The phone opens the verification view after the event owner signs in. For local testing, put the computer and phone on the same trusted Wi-Fi network. Set `VITE_PUBLIC_APP_URL` in `client/.env.local` to the computer's reachable address, such as `http://192.168.1.5:5173`. Add the same address to `CLIENT_ALLOWED_ORIGINS` in `server/.env`. Restart both development servers after changing these settings. The development frontend listens on the local network, and the API uses the page's hostname on port 5000 by default.
+
+If Windows Firewall or the Wi-Fi network blocks connections, use an approved network configuration or deploy the app over HTTPS. Use HTTPS and a properly configured API URL for production. Old QR screenshots containing only a ticket code will not open a link. Reopen **View ticket** after restarting to get the new QR.
+
 Under **Recommendations**, select interests and request a ranking. Gemini receives event IDs, titles, categories and dates along with the selected interests. Attendee names and emails are excluded. The server accepts only IDs from the candidate events.
 
 Provider calls are covered by mocked tests. Live delivery and generation require your credentials and have not been verified in this environment. See [Gemini documentation](https://ai.google.dev/gemini-api/docs/get-started) and [Brevo documentation](https://developers.brevo.com/docs/send-a-transactional-email).

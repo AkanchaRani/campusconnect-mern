@@ -12,10 +12,11 @@ import { Event, publicEvent, categories } from './event.js';
 const app = express();
 app.use(helmet());
 const clientOrigin = process.env.CLIENT_ORIGIN || 'http://127.0.0.1:5173';
-app.use(cors({ origin: clientOrigin, credentials: true }));
+const allowedOrigins = [clientOrigin, ...(process.env.CLIENT_ALLOWED_ORIGINS || '').split(',').map(s => s.trim()).filter(Boolean)];
+app.use(cors({ origin: (origin, callback) => callback(null, !origin || allowedOrigins.includes(origin)), credentials: true }));
 app.use(express.json({ limit: '32kb' }));
 app.use((req, res, next) => {
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('Origin') && req.get('Origin') !== clientOrigin) {
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method) && req.get('Origin') && !allowedOrigins.includes(req.get('Origin'))) {
     return res.status(403).json({ error: 'Origin not allowed.' });
   }
   next();
