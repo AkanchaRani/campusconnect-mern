@@ -22,7 +22,7 @@ export async function sendAccountEmail(email, kind, token) {
 }
 export async function generateDescription({ title, category, venue }) {
   if (!process.env.GEMINI_API_KEY) throw new Error('Gemini is not configured.');
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const response = await fetch(
     'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) + ':generateContent',
     {
@@ -35,7 +35,7 @@ export async function generateDescription({ title, category, venue }) {
       signal: AbortSignal.timeout(15000),
     }
   );
-  if (!response.ok) throw new Error('Gemini could not generate a draft. Try again later.');
+  if (!response.ok) throw geminiError(response.status);
   const result = await response.json();
   const text = result.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('').trim();
   if (!text) throw new Error('Gemini returned no draft. Try again.');
@@ -43,7 +43,7 @@ export async function generateDescription({ title, category, venue }) {
 }
 
 export async function recommendEvents(interests, events) {
-  const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const model = process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite';
   const candidates = events.map(event => ({
     id: String(event._id), title: event.title, category: event.category, date: event.date,
   }));
@@ -56,11 +56,21 @@ export async function recommendEvents(interests, events) {
     }),
     signal: AbortSignal.timeout(15000),
   });
-  if (!response.ok) throw new Error('Recommendation request failed.');
+  if (!response.ok) throw geminiError(response.status);
   const result = await response.json();
   const ids = JSON.parse(result.candidates?.[0]?.content?.parts?.map(part => part.text || '').join('') || '[]');
   if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string')) throw new Error('Invalid recommendation response.');
   return ids;
+}
+
+function geminiError(status) {
+  const message = status === 404 ? 'Gemini model is unavailable for this project. Check GEMINI_MODEL.'
+    : status === 401 || status === 403 ? 'Gemini access was denied. Check the API key and project permissions.'
+    : status === 429 ? 'Gemini usage limit reached. Try again later.'
+    : 'Gemini is temporarily unavailable. Try again later.';
+  const error = new Error(message);
+  error.isProviderError = true;
+  return error;
 }
 
 export async function sendRegistrationEmail({ email, name, event, cancelled = false }) {

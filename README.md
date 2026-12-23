@@ -63,7 +63,7 @@ Add your own credentials to `server/.env` and restart the server. Never commit t
 
 ```dotenv
 GEMINI_API_KEY=your_key
-GEMINI_MODEL=gemini-2.5-flash
+GEMINI_MODEL=gemini-3.5-flash-lite
 BREVO_API_KEY=your_key
 BREVO_SENDER_EMAIL=your_verified_sender
 ```

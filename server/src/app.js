@@ -55,8 +55,8 @@ app.post('/api/ai/description', requireUser, aiLimit, async (req, res) => {
   }
   try {
     res.json({ description: await generateDescription({ title: title.trim(), category, venue }) });
-  } catch {
-    fail(res, 502, 'Gemini could not generate a draft. Try again later.');
+  } catch (err) {
+    fail(res, 502, err.isProviderError ? err.message : 'Gemini could not generate a draft. Try again later.');
   }
 });
 app.post('/api/ai/recommendations', requireUser, aiLimit, async (req, res) => {
@@ -74,7 +74,7 @@ app.post('/api/ai/recommendations', requireUser, aiLimit, async (req, res) => {
     const byId = new Map(candidates.map(event => [String(event._id), event]));
     const events = [...new Set(ids)].filter(id => byId.has(id)).slice(0, 5).map(id => publicEvent(byId.get(id)));
     res.json({ events });
-  } catch { fail(res, 502, 'Gemini recommendations are unavailable. Try again later.'); }
+  } catch (err) { fail(res, 502, err.isProviderError ? err.message : 'Gemini recommendations are unavailable. Try again later.'); }
 });
 app.get('/api/events', async (req, res) => {
   const query = {};
