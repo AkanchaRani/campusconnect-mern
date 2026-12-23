@@ -8,6 +8,8 @@ The public landing page includes event previews and account entry points. After 
 
 ![CampusConnect workspace](docs/discover.png)
 
+![Redesigned dashboard with sample data](docs/dashboard.png)
+
 ## Features
 
 - Browse upcoming events and filter by category or search by title, venue and organizer.

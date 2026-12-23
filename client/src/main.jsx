@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { CalendarDays, Compass, Ticket, LayoutGrid, Plus, Search, MapPin, Users, ArrowUpRight, X, Pencil, Trash2, GraduationCap, BarChart3, Sparkles } from 'lucide-react';
+import { CalendarDays, Compass, Ticket, LayoutGrid, Plus, Search, MapPin, ArrowUpRight, X, Pencil, Trash2, GraduationCap, BarChart3, Sparkles } from 'lucide-react';
 import { api, json } from './api';
-import { CampusArt, EventArt } from './Art';
+import { EventArt } from './Art';
 import Landing from './Landing';
+import { DashboardHeader, DashboardWelcome, SeatMeter } from './DashboardUI';
 import { CalendarView, eventDay, TicketCode, AnalyticsView, Recommendations } from './WorkspaceTools';
 import './style.css';
 
@@ -17,6 +18,7 @@ function App() {
   const [owned, setOwned] = useState({});
   const [tickets, setTickets] = useState({});
   const [selectedDay, setSelectedDay] = useState('');
+  const [collapsed, setCollapsed] = useState(false);
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState(null);
   const [linkToken, setLinkToken] = useState('');
@@ -145,46 +147,35 @@ function App() {
     ...(user?.role === 'organizer' ? [[LayoutGrid, 'Manage events'], [BarChart3, 'Analytics']] : [])];
   return <div className="shell">
     {!user ? <Landing events={events} onAuth={mode => { setError(''); setAuthMode(mode); }}/> : <>
-    <header className="topbar">
-      <div className="brand"><span className="brand-icon"><GraduationCap size={25}/></span>Campus<span>Connect</span></div>
-      <div className="account-actions">{user ? <>
-        <span className="header-tag">{user.name} · {user.role}</span>
-        <button className="secondary" onClick={signOut}>Log out</button>
-      </> : <>
-        <button className="secondary" onClick={() => { setError(''); setAuthMode('login'); }}>Log in</button>
-        <button className="primary" onClick={() => { setError(''); setAuthMode('signup'); }}>Sign up</button>
-      </>}</div>
-    </header>
-    <div className="workspace">
+    <DashboardHeader user={user} collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} onLogout={signOut}/>
+    <div className={'workspace dashboard ' + (collapsed ? 'sidebar-collapsed' : '')}>
       <aside className="sidebar">
         <div className="side-label">WORKSPACE</div>
-        <nav>{nav.map(([Icon, label]) => <button key={label} className={page === label ? 'nav active' : 'nav'} onClick={() => navigate(label)}><Icon size={19}/>{label}</button>)}</nav>
-        <div className="side-note"><CalendarDays size={21}/><strong>Campus calendar</strong><span>Discover activities happening around your campus.</span></div>
+        <nav aria-label="Workspace navigation">{nav.map(([Icon, label]) => <button key={label} title={label} aria-label={label} aria-current={page === label ? 'page' : undefined} className={page === label ? 'nav active' : 'nav'} onClick={() => navigate(label)}><Icon size={19}/><span>{label}</span></button>)}</nav>
+        <div className="side-note"><span className="side-note-icon"><CalendarDays size={20}/></span><strong>Campus calendar</strong><span>Plan your next campus activity.</span><button onClick={() => navigate('Calendar')}>Open calendar →</button></div>
       </aside>
       <main>
         {page === 'Analytics' ? <><div className="section-head"><div><div className="overline">ORGANIZER WORKSPACE</div><h2>Analytics</h2></div></div><AnalyticsView/></> :
         page === 'Recommendations' ? <><div className="section-head"><div><div className="overline">FOR YOU</div><h2>Recommendations</h2></div></div>
           <Recommendations categories={categories} enabled={features.gemini} onRegister={event => open('register', event)}/></> : <>
-        {page === 'Discover' && <section className="hero">
-          <div className="hero-copy"><div className="eyebrow">CAMPUS LIFE</div><h1>Find your next<br/>campus event.</h1><p>Explore workshops, cultural nights, sports and more. Your campus calendar starts here.</p></div>
-          <div className="hero-art"><CampusArt/></div>
-        </section>}
+        {page === 'Discover' && <DashboardWelcome user={user} events={events} registrations={registrations} owned={owned} onNavigate={navigate} onCreate={() => open('create')}/>}
         {page === 'Calendar' && <CalendarView events={events} selected={selectedDay} onSelect={setSelectedDay}/>}
         <div className="section-head">
           <div><div className="overline">{page === 'Discover' ? 'EVENT DIRECTORY' : 'YOUR WORKSPACE'}</div><h2>{page === 'Discover' ? 'Upcoming events' : page}</h2></div>
-          <button className="primary" onClick={() => open('create')}><Plus size={18}/> Create event</button>
+          {user.role === 'organizer' && page !== 'Discover' && <button className="primary" onClick={() => open('create')}><Plus size={18}/> Create event</button>}
         </div>
         <div className="toolbar"><label className="search"><Search size={18}/><input placeholder="Search events or venues" value={search} onChange={e => setSearch(e.target.value)}/></label></div>
         <div className="chips">{['All', ...categories].map(cat => <button key={cat} className={category === cat ? 'chip selected' : 'chip'} onClick={() => setCategory(cat)}>{cat}</button>)}</div>
         {!modal && error && <div role="alert" className="alert">{error} <button onClick={refresh}>Retry</button></div>}
         {loading ? <p>Loading events…</p> : !visible.length ? <div className="empty">No events found. Try another filter or create an event.</div> :
           <div className="grid">{visible.map(event => <article className="card" key={event._id}>
-            <div className="card-art"><EventArt category={event.category}/><span className="category">{event.category}</span></div>
+            <div className="card-art"><EventArt category={event.category}/><span className="category">{event.category}</span>
+              <span className="cover-date"><strong>{new Date(event.date).getDate()}</strong><small>{new Date(event.date).toLocaleDateString(undefined, { month: 'short' })}</small></span></div>
             <div className="card-body">
               <div className="date"><CalendarDays size={15}/>{new Date(event.date).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</div>
               <h3>{event.title}</h3><p>{event.description}</p>
               <div className="meta"><MapPin size={16}/>{event.venue}</div>
-              <div className="meta"><Users size={16}/>{event.registeredCount} / {event.capacity} registered</div>
+              <SeatMeter count={event.registeredCount} capacity={event.capacity}/>
               <div className="card-actions">
                 {page === 'Manage events' ? <><button className="secondary" onClick={() => open('edit', event)}><Pencil size={15}/> Edit</button><button className="secondary" onClick={() => open('delete', event)}><Trash2 size={15}/> Delete</button></> :
                   <><button className="secondary" disabled={new Date(event.date) <= new Date() && !registrations[event._id]} onClick={() => open(registrations[event._id] ? 'cancel' : 'register', event)}>{registrations[event._id] ? 'Cancel registration' : 'Register'} <ArrowUpRight size={16}/></button>

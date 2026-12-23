@@ -10,7 +10,7 @@ const interests = [
   [HeartHandshake, 'Community', 'Connect and help', 'rose'],
 ];
 
-function CampusScene() {
+export function CampusScene() {
   return <svg className="landing-scene" viewBox="0 0 620 440" role="img" aria-label="Illustration of a university campus building">
     <defs>
       <linearGradient id="sky" x2="0" y2="1"><stop stopColor="#c9bcff"/><stop offset="1" stopColor="#eee7ff"/></linearGradient>
