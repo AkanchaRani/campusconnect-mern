@@ -154,6 +154,7 @@ app.delete('/api/events/:id', async (req, res) => {
   res.status(204).end();
 });
 app.post('/api/events/:id/registrations', requireUser, registrationLimit, async (req, res) => {
+  if (req.user.role !== 'student') return fail(res, 403, 'Only student accounts can register for events.');
   if (!validId(req.params.id)) return fail(res, 400, 'Invalid event ID.');
   const { name, email } = req.user;
   if (!name || name.length > 80 || email.length > 254 || !emailPattern.test(email)) {

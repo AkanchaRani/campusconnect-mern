@@ -70,6 +70,9 @@ function App() {
   function open(type, event = null) {
     setError('');
     if (!user) { setAuthMode('login'); setNotice('Sign in to continue.'); return; }
+    if (type === 'register' && user.role !== 'student') {
+      setNotice('Only student accounts can register for events.'); return;
+    }
     if (['create', 'edit', 'delete'].includes(type) && user.role !== 'organizer') {
       setNotice('An organizer account is required to manage events.'); return;
     }
@@ -143,8 +146,8 @@ function App() {
     return (category === 'All' || event.category === category) &&
       [event.title, event.venue, event.organizer].some(value => value.toLowerCase().includes(search.toLowerCase().trim()));
   });
-  const nav = [[Compass, 'Discover'], [CalendarDays, 'Calendar'], [Ticket, 'My registrations'], [Sparkles, 'Recommendations'],
-    ...(user?.role === 'organizer' ? [[LayoutGrid, 'Manage events'], [BarChart3, 'Analytics']] : [])];
+  const nav = [[Compass, 'Discover'], [CalendarDays, 'Calendar'],
+    ...(user?.role === 'organizer' ? [[LayoutGrid, 'Manage events'], [BarChart3, 'Analytics']] : [[Ticket, 'My registrations'], [Sparkles, 'Recommendations']])];
   return <div className="shell">
     {!user ? <Landing events={events} onAuth={mode => { setError(''); setAuthMode(mode); }}/> : <>
     <DashboardHeader user={user} collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} onLogout={signOut}/>
@@ -178,7 +181,7 @@ function App() {
               <SeatMeter count={event.registeredCount} capacity={event.capacity}/>
               <div className="card-actions">
                 {page === 'Manage events' ? <><button className="secondary" onClick={() => open('edit', event)}><Pencil size={15}/> Edit</button><button className="secondary" onClick={() => open('delete', event)}><Trash2 size={15}/> Delete</button></> :
-                  <><button className="secondary" disabled={new Date(event.date) <= new Date() && !registrations[event._id]} onClick={() => open(registrations[event._id] ? 'cancel' : 'register', event)}>{registrations[event._id] ? 'Cancel registration' : 'Register'} <ArrowUpRight size={16}/></button>
+                  <>{user.role === 'student' && <button className="secondary" disabled={new Date(event.date) <= new Date() && !registrations[event._id]} onClick={() => open(registrations[event._id] ? 'cancel' : 'register', event)}>{registrations[event._id] ? 'Cancel registration' : 'Register'} <ArrowUpRight size={16}/></button>}
                   {registrations[event._id] && <button className="secondary" onClick={() => open('ticket', event)}><Ticket size={15}/> View ticket</button>}</>}
               </div>
             </div>

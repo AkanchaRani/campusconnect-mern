@@ -57,6 +57,7 @@ test('create, edit and delete require organizer ownership', async () => {
 test('registration respects capacity, ownership and workspace', async () => {
   const { body: event } = await request(app).post('/api/events').set('Cookie', organizer).send(sample()).expect(201);
   const path = '/api/events/' + event._id + '/registrations';
+  await request(app).post(path).set('Cookie', organizer).send({}).expect(403);
   const first = await request(app).post(path).set('Cookie', student).send({}).expect(201);
   await request(app).post(path).set('Cookie', student).send({}).expect(409);
   const parallel = await Promise.all([second, third].map(cookie => request(app).post(path).set('Cookie', cookie).send({})));
