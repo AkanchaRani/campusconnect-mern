@@ -106,6 +106,23 @@ app.get('/api/analytics', requireUser, async (req, res) => {
   }));
   res.json({ events: rows });
 });
+app.post('/api/tickets/verify', requireUser, registrationLimit, async (req, res) => {
+  if (req.user.role !== 'organizer') return fail(res, 403, 'Organizer account required.');
+  const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';
+  const match = /^CC:([a-f0-9]{24}):([a-f0-9]{48})$/.exec(code);
+  if (!match) return fail(res, 400, 'Invalid ticket code.');
+  const [, id, token] = match;
+  const event = await Event.findOne({ _id: id, ownerId: req.user._id, 'registrations.ticketToken': token });
+  const registration = event?.registrations.find(item => item.ticketToken === token);
+  if (!registration) return fail(res, 404, 'Ticket not found for your events.');
+  res.json({
+    event: { title: event.title, date: event.date, venue: event.venue },
+    student: { name: registration.name, email: registration.email },
+    registeredAt: registration.createdAt,
+    checkedInAt: registration.checkedInAt || null,
+    status: registration.checkedInAt ? 'Checked in' : 'Registered',
+  });
+});
 app.post('/api/check-in', requireUser, registrationLimit, async (req, res) => {
   if (req.user.role !== 'organizer') return fail(res, 403, 'Organizer account required.');
   const code = typeof req.body?.code === 'string' ? req.body.code.trim() : '';

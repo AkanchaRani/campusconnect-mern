@@ -76,7 +76,7 @@ With Brevo configured, signup sends a verification link valid for 24 hours. Pass
 
 ### Calendar, tickets and analytics
 
-Open **Calendar** to navigate months and select a date. After registering, open **My registrations** and choose **View ticket**. An organizer can open **Analytics**, upload a QR image or paste the ticket code, then confirm check-in. Each ticket can be checked in once by its event owner. Older registrations do not have QR tickets and must be registered again to obtain one.
+Open **Calendar** to navigate months and select a date. After registering, open **My registrations** and choose **View ticket**. An organizer can open **Analytics**, scan with the camera, upload a QR image or paste the ticket code. Verification shows the student, event and registration status before the organizer confirms check-in. Each ticket can be checked in once by its event owner. Older registrations do not have QR tickets and must be registered again to obtain one.
 
 Under **Recommendations**, select interests and request a ranking. Gemini receives event IDs, titles, categories and dates along with the selected interests. Attendee names and emails are excluded. The server accepts only IDs from the candidate events.
 
@@ -109,6 +109,7 @@ The frontend production build is written to `client/dist`. `npm start` starts th
 | GET | `/api/workspace` | Read account events and registrations |
 | GET | `/api/analytics` | Read the organizer's event statistics |
 | POST | `/api/check-in` | Check in an owned event's ticket |
+| POST | `/api/tickets/verify` | Preview an owned event's registration details |
 | GET | `/api/events` | List events |
 | POST | `/api/events` | Create event and return management key |
 | PATCH | `/api/events/:id` | Update an owned event |

@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Upload, ScanLine, Sparkles } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, Upload, ScanLine, Sparkles, Camera } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { api, json } from './api';
 import './tools.css';
@@ -48,11 +48,58 @@ export function TicketCode({ eventId, token }) {
     </> : <p>This older registration has no QR ticket. Cancel and register again to receive one.</p>}
   </div>;
 }
+function CameraScanner({ onScan, onClose }) {
+  const video = useRef(null);
+  const callback = useRef(onScan);
+  callback.current = onScan;
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let stream, frame, stopped = false;
+    async function start() {
+      try {
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('Camera is unavailable in this browser.');
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+        if (stopped) { stream.getTracks().forEach(track => track.stop()); return; }
+        video.current.srcObject = stream;
+        await video.current.play();
+        const { default: jsQR } = await import('jsqr');
+        const canvas = document.createElement('canvas');
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        function scan() {
+          if (stopped || !video.current) return;
+          const el = video.current;
+          if (el.readyState >= 2 && el.videoWidth) {
+            canvas.width = Math.min(800, el.videoWidth);
+            canvas.height = Math.round(canvas.width * el.videoHeight / el.videoWidth);
+            ctx.drawImage(el, 0, 0, canvas.width, canvas.height);
+            const image = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            const result = jsQR(image.data, image.width, image.height);
+            if (result?.data.startsWith('CC:')) {
+              stopped = true; stream.getTracks().forEach(track => track.stop());
+              callback.current(result.data); return;
+            }
+          }
+          frame = requestAnimationFrame(scan);
+        }
+        frame = requestAnimationFrame(scan);
+      } catch {
+        stream?.getTracks().forEach(track => track.stop());
+        if (!stopped) setError('Could not access the camera. Allow camera access or upload a QR image.');
+      }
+    }
+    start();
+    return () => { stopped = true; cancelAnimationFrame(frame); stream?.getTracks().forEach(track => track.stop()); };
+  }, []);
+  return <div className="camera-scanner"><video ref={video} muted playsInline aria-label="QR camera preview"/>
+    {error && <p role="alert">{error}</p>}<button className="secondary" onClick={onClose}>Close camera</button></div>;
+}
 export function AnalyticsView() {
   const [rows, setRows] = useState([]);
   const [message, setMessage] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
+  const [camera, setCamera] = useState(false);
+  const [preview, setPreview] = useState(null);
   function refresh() { api('/analytics').then(data => setRows(data.events)).catch(err => setMessage(err.message)); }
   useEffect(refresh, []);
   const totals = rows.reduce((a, row) => ({
@@ -62,7 +109,15 @@ export function AnalyticsView() {
     setBusy(true); setMessage('');
     try {
       const result = await api('/check-in', { method: 'POST', body: json({ code: value }) });
-      setMessage(result.message + ' ' + result.eventTitle); setCode(''); refresh();
+      setMessage(result.message + ' ' + result.eventTitle); setCode(''); setPreview(null); refresh();
+    } catch (err) { setMessage(err.message); }
+    finally { setBusy(false); }
+  }
+  async function verify(value) {
+    setCamera(false); setCode(value); setBusy(true); setMessage(''); setPreview(null);
+    try {
+      const result = await api('/tickets/verify', { method: 'POST', body: json({ code: value }) });
+      setPreview(result);
     } catch (err) { setMessage(err.message); }
     finally { setBusy(false); }
   }
@@ -78,7 +133,7 @@ export function AnalyticsView() {
       const { default: jsQR } = await import('jsqr');
       const result = jsQR(image.data, image.width, image.height);
       if (!result) throw new Error('No QR code found in the image.');
-      setCode(result.data); setMessage('QR code loaded. Confirm check-in below.');
+      await verify(result.data);
     } catch (err) { setMessage(err.message); }
     e.target.value = '';
   }
@@ -90,13 +145,23 @@ export function AnalyticsView() {
         <div className="bar-track"><span style={{ width: (row.registered / row.capacity * 100) + '%' }}/><i style={{ width: (row.attended / row.capacity * 100) + '%' }}/></div></div>) : <p className="tool-help">Create an event to see analytics.</p>}
       <p className="tool-help">Purple shows registrations. Green shows check-ins.</p>
     </section>
-    <section className="tool-panel"><h2><ScanLine size={22}/> Ticket check-in</h2>
-      <p className="tool-help">Upload a QR image or paste a ticket code for one of your events.</p>
-      <div className="tool-actions"><label className="secondary upload-label"><Upload size={16}/> Read QR image<input type="file" accept="image/*" onChange={scanFile}/></label></div>
-      <form className="check-form" onSubmit={e => { e.preventDefault(); checkIn(code); }}>
-        <input aria-label="Ticket code" placeholder="Paste ticket code" value={code} onChange={e => setCode(e.target.value)} required/>
-        <button className="primary" disabled={busy}>Check in</button>
+    <section className="tool-panel"><h2><ScanLine size={22}/> Ticket verification</h2>
+      <p className="tool-help">Scan a ticket to view the registration details before checking in the student.</p>
+      <div className="tool-actions"><button className="secondary" onClick={() => setCamera(true)} disabled={camera}><Camera size={16}/> Scan with camera</button>
+        <label className="secondary upload-label"><Upload size={16}/> Read QR image<input type="file" accept="image/*" onChange={scanFile}/></label></div>
+      {camera && <CameraScanner onScan={verify} onClose={() => setCamera(false)}/>}
+      <form className="check-form" onSubmit={e => { e.preventDefault(); verify(code); }}>
+        <input aria-label="Ticket code" placeholder="Paste ticket code" value={code} onChange={e => { setCode(e.target.value); setPreview(null); }} required/>
+        <button className="primary" disabled={busy}>Verify ticket</button>
       </form>
+      {preview && <div className="verification-card" role="status">
+        <strong>Registration details</strong><span className="verification-status">{preview.status}</span>
+        <dl><dt>Student</dt><dd>{preview.student.name}</dd><dt>Email</dt><dd>{preview.student.email}</dd>
+          <dt>Event</dt><dd>{preview.event.title}</dd><dt>Venue</dt><dd>{preview.event.venue}</dd>
+          <dt>Event date</dt><dd>{new Date(preview.event.date).toLocaleString()}</dd>
+          <dt>Registered</dt><dd>{new Date(preview.registeredAt).toLocaleString()}</dd></dl>
+        {preview.status === 'Registered' && <button className="primary" disabled={busy} onClick={() => checkIn(code)}>Confirm check-in</button>}
+      </div>}
       {message && <p role="status" className="tool-help">{message}</p>}
     </section>
   </div>;

@@ -86,9 +86,18 @@ test('QR tickets allow only the event owner to check in once', async () => {
   assert.match(registration.body.ticketToken, /^[a-f0-9]{48}$/);
   const workspace = await request(app).get('/api/workspace').set('Cookie', student).expect(200);
   assert.equal(workspace.body.tickets[event._id], registration.body.ticketToken);
+  await request(app).post('/api/tickets/verify').set('Cookie', student).send({ code }).expect(403);
+  const otherOrganizer = await signup('other-organizer@example.com', 'organizer');
+  await request(app).post('/api/tickets/verify').set('Cookie', otherOrganizer).send({ code }).expect(404);
+  const verified = await request(app).post('/api/tickets/verify').set('Cookie', organizer).send({ code }).expect(200);
+  assert.equal(verified.body.student.email, 'student@example.com');
+  assert.equal(verified.body.event.title, event.title);
+  assert.equal(verified.body.status, 'Registered');
   await request(app).post('/api/check-in').set('Cookie', student).send({ code }).expect(403);
   await request(app).post('/api/check-in').set('Cookie', organizer).send({ code }).expect(200);
   await request(app).post('/api/check-in').set('Cookie', organizer).send({ code }).expect(409);
+  const checked = await request(app).post('/api/tickets/verify').set('Cookie', organizer).send({ code }).expect(200);
+  assert.equal(checked.body.status, 'Checked in');
   const analytics = await request(app).get('/api/analytics').set('Cookie', organizer).expect(200);
   assert.equal(analytics.body.events.find(row => row.id === event._id).attended, 1);
   await request(app).get('/api/analytics').set('Cookie', student).expect(403);
