@@ -14,7 +14,7 @@ const sample = () => ({
 });
 async function signup(email, role) {
   const response = await request(app).post('/api/auth/signup').send({
-    name: email.split('@')[0], email, password: 'test-password-123', role,
+    name: email.split('@')[0], email, password: 'Test-password-123', confirmPassword: 'Test-password-123', role,
   }).expect(201);
   return response.headers['set-cookie'][0].split(';')[0];
 }
@@ -32,15 +32,25 @@ after(async () => {
 });
 test('login, logout and duplicate accounts', async () => {
   await request(app).post('/api/auth/signup').send({
-    name: 'Duplicate', email: 'student@example.com', password: 'test-password-123', role: 'student',
+    name: 'Duplicate', email: 'student@example.com', password: 'Test-password-123', confirmPassword: 'Test-password-123', role: 'student',
   }).expect(409);
   await request(app).post('/api/auth/login').send({ email: 'student@example.com', password: 'wrong' }).expect(401);
-  const login = await request(app).post('/api/auth/login').send({ email: 'student@example.com', password: 'test-password-123' }).expect(200);
+  const login = await request(app).post('/api/auth/login').send({ email: 'student@example.com', password: 'Test-password-123' }).expect(200);
   const cookie = login.headers['set-cookie'][0].split(';')[0];
   assert.equal(login.body.passwordHash, undefined);
   await request(app).get('/api/auth/me').set('Cookie', cookie).expect(200);
   await request(app).post('/api/auth/logout').set('Cookie', cookie).expect(204);
   await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
+});
+test('signup rejects invalid emails, weak passwords and mismatched confirmation', async () => {
+  const valid = { name: 'Validation Test', email: 'validation@example.com', password: 'Strong-pass-123', confirmPassword: 'Strong-pass-123', role: 'student' };
+  for (const change of [
+    { email: 'not-an-email' }, { email: 'a..b@example.com' }, { email: 'a@-example.com' },
+    { password: 'weak', confirmPassword: 'weak' }, { password: 'lowercase123!', confirmPassword: 'lowercase123!' },
+    { confirmPassword: 'Different-pass-123' },
+  ]) {
+    await request(app).post('/api/auth/signup').send({ ...valid, ...change }).expect(400);
+  }
 });
 test('create, edit and delete require organizer ownership', async () => {
   await request(app).post('/api/events').send(sample()).expect(401);
@@ -129,8 +139,8 @@ test('email verification and password reset use single-use links', async () => {
   });
   try {
     const email = 'verify@example.com';
-    const password = 'original-password';
-    const signup = await request(app).post('/api/auth/signup').send({ name: 'Verify', email, password, role: 'student' }).expect(201);
+    const password = 'Original-password-123';
+    const signup = await request(app).post('/api/auth/signup').send({ name: 'Verify', email, password, confirmPassword: password, role: 'student' }).expect(201);
     assert.equal(signup.body.verificationRequired, true);
     await request(app).post('/api/auth/login').send({ email, password }).expect(403);
     const verify = messages[0].textContent.match(/#verify=([a-f0-9]{64})/)[1];
@@ -140,10 +150,10 @@ test('email verification and password reset use single-use links', async () => {
     const cookie = login.headers['set-cookie'][0].split(';')[0];
     await request(app).post('/api/auth/forgot-password').send({ email }).expect(200);
     const reset = messages[1].textContent.match(/#reset=([a-f0-9]{64})/)[1];
-    await request(app).post('/api/auth/reset-password').send({ token: reset, password: 'new-password-123' }).expect(200);
-    await request(app).post('/api/auth/reset-password').send({ token: reset, password: 'new-password-123' }).expect(400);
+    await request(app).post('/api/auth/reset-password').send({ token: reset, password: 'New-password-123', confirmPassword: 'New-password-123' }).expect(200);
+    await request(app).post('/api/auth/reset-password').send({ token: reset, password: 'New-password-123', confirmPassword: 'New-password-123' }).expect(400);
     await request(app).get('/api/auth/me').set('Cookie', cookie).expect(401);
-    await request(app).post('/api/auth/login').send({ email, password: 'new-password-123' }).expect(200);
+    await request(app).post('/api/auth/login').send({ email, password: 'New-password-123' }).expect(200);
   } finally {
     fetchMock.mock.restore();
     if (saved.key === undefined) delete process.env.BREVO_API_KEY; else process.env.BREVO_API_KEY = saved.key;

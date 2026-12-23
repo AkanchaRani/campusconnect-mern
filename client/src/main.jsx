@@ -5,6 +5,8 @@ import { api, json } from './api';
 import { EventArt } from './Art';
 import Landing from './Landing';
 import { DashboardHeader, DashboardWelcome, SeatMeter } from './DashboardUI';
+import AuthFields from './AuthFields';
+import { validateAuth } from '../../shared/validation.js';
 import { CalendarView, eventDay, TicketCode, AnalyticsView, Recommendations } from './WorkspaceTools';
 import './style.css';
 
@@ -21,6 +23,7 @@ function App() {
   const [collapsed, setCollapsed] = useState(false);
   const [user, setUser] = useState(null);
   const [authMode, setAuthMode] = useState(null);
+  const [fieldErrors, setFieldErrors] = useState({});
   const [linkToken, setLinkToken] = useState('');
   const [ticketLink, setTicketLink] = useState(() => {
     const code = new URLSearchParams(window.location.hash.slice(1)).get('ticket');
@@ -32,6 +35,7 @@ function App() {
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [features, setFeatures] = useState({ gemini: false, email: false });
+  useEffect(() => { setFieldErrors({}); }, [authMode]);
   async function refresh() {
     try { setEvents(await api('/events')); setError(''); }
     catch (err) { setError('Could not load events. Check that the API and database are running.'); }
@@ -97,6 +101,9 @@ function App() {
   async function signIn(e) {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.currentTarget));
+    const errors = validateAuth(authMode, data);
+    setFieldErrors(errors);
+    if (Object.keys(errors).length) return;
     setBusy(true); setError('');
     try {
       if (['forgot', 'resend', 'reset'].includes(authMode)) {
@@ -226,11 +233,8 @@ function App() {
         <div className="auth-mark"><GraduationCap size={23}/></div>
         <h2 id="auth-title">{{ login: 'Log in', signup: 'Create account', forgot: 'Forgot password', reset: 'Reset password', resend: 'Resend verification' }[authMode]}</h2>
         <p className="auth-intro">{{ login: 'Welcome back to CampusConnect.', signup: 'Join your campus community to discover and manage events.', forgot: 'Enter your account email to request a reset link.', reset: 'Choose a new password for your account.', resend: 'Request a fresh verification link for your account.' }[authMode]}</p>
-        <form onSubmit={signIn}>
-          {authMode === 'signup' && <label>Full name<input name="name" required maxLength={80} autoFocus/></label>}
-          {authMode !== 'reset' && <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email"/></label>}
-          {['login', 'signup', 'reset'].includes(authMode) && <label>Password<input name="password" type="password" required minLength={8} maxLength={128} autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}/></label>}
-          {authMode === 'signup' && <label>Account type<select name="role" defaultValue="student"><option value="student">Student</option><option value="organizer">Organizer</option></select></label>}
+        <form onSubmit={signIn} noValidate>
+          <AuthFields key={authMode} mode={authMode} errors={fieldErrors}/>
           {error && <div className="alert" role="alert">{error}</div>}
           <button className="primary" disabled={busy}>{busy ? 'Please wait…' : { login: 'Log in', signup: 'Sign up', forgot: 'Send reset link', reset: 'Set password', resend: 'Send verification link' }[authMode]}</button>
           {authMode === 'login' && <>

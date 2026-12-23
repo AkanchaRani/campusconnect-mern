@@ -32,6 +32,8 @@ React and Vite power the frontend. Node.js and Express serve the REST API. Mongo
 
 ## Architecture
 
+Signup and password reset validate email format, require matching password confirmation, and enforce 8–128 characters with uppercase, lowercase, a number and a special character. The browser shows requirements as the user types. The API independently enforces the same rules. Existing passwords remain usable for login.
+
 ```text
 React UI → REST API (Express) → Mongoose → MongoDB
 ```

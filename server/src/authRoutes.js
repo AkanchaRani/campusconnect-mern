@@ -3,10 +3,10 @@ import { rateLimit } from 'express-rate-limit';
 import { randomBytes } from 'node:crypto';
 import { User, Session, digest, hashPassword, verifyPassword, safeUser, startSession, endSession, requireUser } from './auth.js';
 import { emailConfigured, sendAccountEmail } from './integrations.js';
+import { validEmail, validPassword } from '../../shared/validation.js';
 
 const router = Router();
 const limit = rateLimit({ windowMs: 15 * 60000, limit: 30, message: { error: 'Too many sign-in attempts. Try later.' } });
-const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const makeToken = () => randomBytes(32).toString('hex');
 const validToken = token => typeof token === 'string' && /^[a-f0-9]{64}$/.test(token);
 async function sendVerification(user) {
@@ -17,12 +17,14 @@ async function sendVerification(user) {
   return sendAccountEmail(user.email, 'verify', token);
 }
 router.post('/signup', limit, async (req, res) => {
-  const { name, email, password, role } = req.body || {};
+  const { name, email, password, confirmPassword, role } = req.body || {};
+  if (!validEmail(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
+  if (!validPassword(password) || password !== confirmPassword) {
+    return res.status(400).json({ error: 'Meet the password requirements and confirm the same password.' });
+  }
   if (typeof name !== 'string' || !name.trim() || name.trim().length > 80 ||
-      typeof email !== 'string' || email.length > 254 || !emailPattern.test(email.trim()) ||
-      typeof password !== 'string' || password.length < 8 || password.length > 128 ||
       !['student', 'organizer'].includes(role)) {
-    return res.status(400).json({ error: 'Enter a valid name, email, role and password of 8–128 characters.' });
+    return res.status(400).json({ error: 'Enter a valid name and account type.' });
   }
   try {
     if (process.env.NODE_ENV === 'production' && !emailConfigured()) {
@@ -43,7 +45,7 @@ router.post('/signup', limit, async (req, res) => {
 });
 router.post('/login', limit, async (req, res) => {
   const { email, password } = req.body || {};
-  if (typeof email !== 'string' || email.length > 254 || typeof password !== 'string' || password.length > 128) {
+  if (!validEmail(email) || typeof password !== 'string' || !password || password.length > 128) {
     return res.status(400).json({ error: 'Enter your email and password.' });
   }
   const user = await User.findOne({ email: email.trim().toLowerCase() }).select('+passwordHash');
@@ -65,7 +67,7 @@ router.post('/verify', limit, async (req, res) => {
 });
 router.post('/resend-verification', limit, async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  if (email.length <= 254 && emailPattern.test(email) && emailConfigured()) {
+  if (validEmail(email) && emailConfigured()) {
     const user = await User.findOne({ email, emailVerified: { $ne: true } });
     if (user) await sendVerification(user);
   }
@@ -73,7 +75,7 @@ router.post('/resend-verification', limit, async (req, res) => {
 });
 router.post('/forgot-password', limit, async (req, res) => {
   const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
-  if (email.length <= 254 && emailPattern.test(email) && emailConfigured()) {
+  if (validEmail(email) && emailConfigured()) {
     const user = await User.findOne({ email, emailVerified: { $ne: false } });
     if (user) {
       const token = makeToken();
@@ -86,9 +88,9 @@ router.post('/forgot-password', limit, async (req, res) => {
   res.json({ message: 'If an account exists, a reset link has been sent.' });
 });
 router.post('/reset-password', limit, async (req, res) => {
-  const { token, password } = req.body || {};
-  if (!validToken(token) || typeof password !== 'string' || password.length < 8 || password.length > 128) {
-    return res.status(400).json({ error: 'Invalid link or password. Use 8–128 characters.' });
+  const { token, password, confirmPassword } = req.body || {};
+  if (!validToken(token) || !validPassword(password) || password !== confirmPassword) {
+    return res.status(400).json({ error: 'Invalid link or password. Meet the requirements and confirm your password.' });
   }
   const passwordHash = await hashPassword(password);
   const user = await User.findOneAndUpdate({
