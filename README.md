@@ -2,7 +2,11 @@
 
 CampusConnect is a campus event directory for students and event organizers. It brings workshops, cultural programs, sports and academic activities into one searchable workspace. Students can register and cancel from their account, and organizers can manage events they created.
 
-![CampusConnect event directory](docs/discover.png)
+![CampusConnect landing page](docs/landing.png)
+
+The public landing page includes event previews and account entry points. After signing in, users enter their workspace.
+
+![CampusConnect workspace](docs/discover.png)
 
 ## Features
 

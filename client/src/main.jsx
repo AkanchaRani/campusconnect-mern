@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { CalendarDays, Compass, Ticket, LayoutGrid, Plus, Search, MapPin, Users, ArrowUpRight, X, Pencil, Trash2, GraduationCap } from 'lucide-react';
 import { api, json } from './api';
 import { CampusArt, EventArt } from './Art';
+import Landing from './Landing';
 import './style.css';
 
 const categories = ['Technology', 'Cultural', 'Sports', 'Academic', 'Community'];
@@ -136,6 +137,7 @@ function App() {
   });
   const nav = [[Compass, 'Discover'], [Ticket, 'My registrations'], [LayoutGrid, 'Manage events']];
   return <div className="shell">
+    {!user ? <Landing events={events} onAuth={mode => { setError(''); setAuthMode(mode); }}/> : <>
     <header className="topbar">
       <div className="brand"><span className="brand-icon"><GraduationCap size={25}/></span>Campus<span>Connect</span></div>
       <div className="account-actions">{user ? <>
@@ -180,6 +182,7 @@ function App() {
           </article>)}</div>}
       </main>
     </div>
+    </>}
     {notice && <div className="toast" role="status">{notice}</div>}
     {modal && <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) setModal(null); }}>
       <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="dialog-title">
@@ -195,9 +198,11 @@ function App() {
       </section>
     </div>}
     {authMode && <div className="overlay">
-      <section className="dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title">
+      <section className="dialog auth-dialog" role="dialog" aria-modal="true" aria-labelledby="auth-title">
         <button className="close" aria-label="Close" onClick={() => { setAuthMode(null); setError(''); }}><X size={20}/></button>
+        <div className="auth-mark"><GraduationCap size={23}/></div>
         <h2 id="auth-title">{{ login: 'Log in', signup: 'Create account', forgot: 'Forgot password', reset: 'Reset password', resend: 'Resend verification' }[authMode]}</h2>
+        <p className="auth-intro">{{ login: 'Welcome back to CampusConnect.', signup: 'Join your campus community to discover and manage events.', forgot: 'Enter your account email to request a reset link.', reset: 'Choose a new password for your account.', resend: 'Request a fresh verification link for your account.' }[authMode]}</p>
         <form onSubmit={signIn}>
           {authMode === 'signup' && <label>Full name<input name="name" required maxLength={80} autoFocus/></label>}
           {authMode !== 'reset' && <label>Email<input name="email" type="email" required maxLength={254} autoComplete="email"/></label>}
@@ -206,10 +211,10 @@ function App() {
           {error && <div className="alert" role="alert">{error}</div>}
           <button className="primary" disabled={busy}>{busy ? 'Please wait…' : { login: 'Log in', signup: 'Sign up', forgot: 'Send reset link', reset: 'Set password', resend: 'Send verification link' }[authMode]}</button>
           {authMode === 'login' && <>
-            <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode('forgot'); }}>Forgot password?</button>
-            <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode('resend'); }}>Resend verification</button>
+            <div className="auth-links"><button type="button" onClick={() => { setError(''); setAuthMode('forgot'); }}>Forgot password?</button>
+            <button type="button" onClick={() => { setError(''); setAuthMode('resend'); }}>Resend verification</button></div>
           </>}
-          <button type="button" className="secondary" onClick={() => { setError(''); setAuthMode(authMode === 'login' ? 'signup' : 'login'); }}>{authMode === 'login' ? 'Create an account' : 'Back to log in'}</button>
+          <button type="button" className="auth-switch" onClick={() => { setError(''); setAuthMode(authMode === 'login' ? 'signup' : 'login'); }}>{authMode === 'login' ? 'New here? Create an account' : 'Back to log in'}</button>
         </form>
       </section>
     </div>}
