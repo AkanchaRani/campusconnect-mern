@@ -1,35 +1,52 @@
-# Code0 review log
+# Code0 development review log
 
-Use the Code0 extension in VS Code for the following reviews. These are suggested activities, and their outcomes have yet to be recorded. Keep only activities you actually perform and describe what Code0 returned.
+Record only reviews actually run in the Code0 chat. For each review, save the useful point from its response, check the relevant implementation or existing test yourself, then write the outcome. Do not claim Code0 generated or tested code unless that happened.
 
-## 1. Registration concurrency
+## Connect Code0
 
-Open `server/src/app.js`. Ask Code0 to review the conditional registration update for duplicate emails and simultaneous requests.
+1. Open the CampusConnect folder in VS Code.
+2. In the activity bar, open CodeZero and choose Chat.
+3. Connect OpenRouter from CodeZero Settings, or use the CodeZero command Connect OpenRouter to sign in. Select an available free model.
+4. In Chat, choose CampusConnect as the repository. The current implementation is already committed and pushed.
 
-- Code0 response and how it helped — pending
-- Independent verification — run `npm test` and inspect the concurrent registration test
-- Final outcome — pending
+Code0 is useful here for codebase-aware reviews. Use the prompts below and ask it to review without making changes.
 
-## 2. Event validation
+## Review 1 — Registration and ticket security
 
-Open `server/src/event.js` and `server/src/app.js`. Ask Code0 to identify invalid inputs and error response gaps.
+Open server/src/app.js and server/src/event.js, then ask Code0:
 
-- Code0 response and how it helped — pending
-- Independent verification — exercise invalid dates, categories and capacities
-- Final outcome — pending
+> Review event registration, ticket verification and check-in for race conditions, authorization gaps and accidental exposure of student details. Do not edit files. Cite the route or schema field for each finding.
 
-## 3. React workflow review
+- Code0 response summary — pending actual review
+- Independent verification — compare findings with the organizer authorization checks, single-use check-in update and public event serializer. Existing API tests cover ownership and repeat check-in.
+- Result or follow-up — pending actual review
 
-Open `client/src/main.jsx`. Ask Code0 to review registration and cancellation state handling.
+## Review 2 — Account validation
 
-- Code0 response and how it helped — pending
-- Independent verification — register and cancel in the browser
-- Final outcome — pending
+Open shared/validation.js and server/src/authRoutes.js, then ask Code0:
 
-## 4. API test coverage
+> Review signup and password reset validation against the shared browser rules. Check email edge cases, password confirmation and server-side enforcement. Do not edit files. Cite code locations and give a few edge-case examples.
 
-Open `server/test/events.test.js`. Ask Code0 to suggest missing edge cases for event management authorization.
+- Code0 response summary — pending actual review
+- Independent verification — compare the browser and server imports and inspect the invalid signup API cases in server/test/events.test.js.
+- Result or follow-up — pending actual review
 
-- Code0 response and how it helped — pending
-- Independent verification — add or run relevant tests and inspect results
-- Final outcome — pending
+## Review 3 — Phone ticket flow
+
+Open client/src/WorkspaceTools.jsx and client/src/main.jsx, then ask Code0:
+
+> Trace a phone scanning a ticket link, signing in as an organizer and viewing registration details. Look for lost ticket state, wrong-role access or camera cleanup issues. Do not edit files. Cite the UI and API checks involved.
+
+- Code0 response summary — pending actual review
+- Independent verification — trace fragment handling in the app and the organizer-only verification route in server/src/app.js.
+- Result or follow-up — pending actual review
+
+## Review 4 — Integration failure handling
+
+Open server/src/integrations.js and server/src/app.js, then ask Code0:
+
+> Review Gemini and Brevo API failures, secret handling, timeouts and user-facing errors. Do not edit files. Identify any issue that could expose a key or falsely report an email as sent.
+
+- Code0 response summary — pending actual review
+- Independent verification — inspect that API keys stay in server environment variables, email failure is reported separately from saved registrations, and provider mock tests exist.
+- Result or follow-up — pending actual review
